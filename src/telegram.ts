@@ -258,6 +258,49 @@ export class TelegramClient implements TelegramPort {
     return this.call<TgUser>("getMe", {});
   }
 
+  async downloadImage(fileId: string): Promise<{ uri: string; name: string }> {
+    const limit = 10 * 1024 * 1024;
+    const file = await this.call<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId });
+    const path = file.file_path;
+    if (!path || !path.split("/").every(part => /^[\w.-]+$/.test(part) && part !== "." && part !== "..") || (file.file_size ?? 0) > limit) {
+      throw new Error("Invalid or oversized Telegram image");
+    }
+    // Never expose the authenticated file URL to OpenCode or error logs.
+    const bytes: Uint8Array[] = [];
+    let size = 0;
+    try {
+      const response = await this.fetchImpl(`${this.apiBaseUrl}/file/bot${this.token}/${path}`, {
+        redirect: "error", signal: AbortSignal.timeout(this.requestTimeoutMs),
+      });
+      if (!response.ok || !response.body || Number(response.headers.get("content-length")) > limit) {
+        await response.body?.cancel();
+        throw new Error();
+      }
+      const reader = response.body.getReader();
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        size += chunk.value.byteLength;
+        if (size > limit) {
+          await reader.cancel();
+          throw new Error();
+        }
+        bytes.push(chunk.value);
+      }
+    } catch {
+      throw new Error("Telegram image download failed");
+    }
+    const data = Buffer.concat(bytes, size);
+    const header = data.subarray(0, 12).toString("hex");
+    let type: string;
+    if (header.startsWith("ffd8ff")) type = "jpeg";
+    else if (header.startsWith("89504e470d0a1a0a")) type = "png";
+    else if (/^47494638(37|39)61/.test(header)) type = "gif";
+    else if (/^52494646.{8}57454250/.test(header)) type = "webp";
+    else throw new Error("Unsupported image format");
+    return { uri: `data:image/${type};base64,${data.toString("base64")}`, name: `telegram.${type}` };
+  }
+
   async editMessageText(chatId: number, messageId: number, text: string, markup: TgInlineKeyboardMarkup): Promise<void> {
     await this.call("editMessageText", { chat_id: chatId, message_id: messageId, text, reply_markup: markup });
   }

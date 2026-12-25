@@ -33,6 +33,7 @@ export class SteeringController {
     messageId: number,
     chatId: number,
     threadId: number,
+    image?: { uri: string; name: string },
   ): Promise<void> {
     const owner = this.services.store.getTopicOwner(record.sessionID) ?? record;
     const rootID = owner.sessionID;
@@ -51,11 +52,17 @@ export class SteeringController {
         sessionID: rootID,
         id: `msg_tg_${Math.abs(chatId)}_${messageId}`,
         text,
+        ...(image ? { files: [image] } : {}),
         delivery: "steer",
         metadata: { source: "telegram", chatId, threadId, userId: userId ?? null, messageId },
       });
       await this.services.execution.beginPrompt(rootID, submittedAt);
     } catch (error) {
+      if (image) {
+        this.services.logger.warn("gateway.steer.image_failed", { sessionID: rootID });
+        await this.services.safeSend(chatId, threadId, "⚠️ 图片提交失败，请检查当前模型是否支持图片输入。");
+        return;
+      }
       this.services.logger.warn("gateway.steer.prompt_failed", { sessionID: rootID, error: describeError(error) });
       await this.services.safeSend(chatId, threadId, `⚠️ 发送失败：${truncateText(describeError(error), 300)}`);
     }

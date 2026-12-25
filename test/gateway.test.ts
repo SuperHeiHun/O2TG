@@ -1120,6 +1120,33 @@ test("execution without inbox reports first output once and distinguishes zero r
   assert.match(ctx.telegram.lastText()!.text, /推理：未上报/);
 });
 
+test("images require an authorized topic, select the largest photo and download before steering", async () => {
+  const ctx = await setup();
+  const { threadId } = await createRoot(ctx, "ses_image");
+  const downloads: string[] = [];
+  const image = { uri: "data:image/jpeg;base64,/9j/", name: "telegram.jpeg" };
+  Object.assign(ctx.telegram, { downloadImage: async (id: string) => {
+    downloads.push(id);
+    if (id === "broken") throw new Error("download failed");
+    return image;
+  } });
+  const photo = [{ file_id: "large", width: 900, height: 600 }, { file_id: "small", width: 90, height: 60 }];
+  const base = messageUpdate(81, "", { threadId }).message;
+  await ctx.gateway.handleUpdate({ update_id: 81, message: { ...base, photo, from: { id: USER_ID + 999 } } });
+  await ctx.gateway.handleUpdate({ update_id: 82, message: { ...base, photo, message_thread_id: 99999 } });
+  assert.deepEqual(downloads, []);
+  const document = { file_id: "broken", mime_type: "image/jpeg" };
+  await ctx.gateway.handleUpdate({ update_id: 83, message: { ...base, document } });
+  assert.deepEqual(ctx.opencode.interrupts, []);
+  assert.match(ctx.telegram.lastText()!.text, /无法读取图片/);
+  await ctx.gateway.handleUpdate({ update_id: 84, message: { ...base, photo, caption: "解释报错" } });
+  await ctx.gateway.handleUpdate({ update_id: 85, message: { ...base, message_id: 85, document: { ...document, file_id: "original" } } });
+  assert.deepEqual(downloads, ["broken", "large", "original"]);
+  assert.deepEqual(ctx.opencode.prompts.map(p => [p.sessionID, p.text, p.files]), [
+    ["ses_image", "解释报错", [image]], ["ses_image", "请分析这张图片。", [image]],
+  ]);
+});
+
 test("first-token latency is reported once from Telegram message to first text delta", async () => {
   let now = 5000;
   const ctx = await setup({ now: () => now });

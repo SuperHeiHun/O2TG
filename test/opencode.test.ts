@@ -242,7 +242,9 @@ test("CtxOpenCodePort maps session, permission and prompt calls", async () => {
   await port.replyPermission("root", "perm1", "reject");
 
   await port.interrupt("root");
+  const files = [{ uri: "data:image/jpeg;base64,/9j/", name: "telegram.jpeg" }];
   await port.prompt({
+    files,
     sessionID: "root",
     id: "msg_tg_1",
     text: "hello",
@@ -254,6 +256,7 @@ test("CtxOpenCodePort maps session, permission and prompt calls", async () => {
   assert.deepEqual(interruptCall?.input, { sessionID: "root", resume: false });
   const promptCall = calls.find((c) => c.method === "session.prompt");
   assert.deepEqual(promptCall?.input, {
+    files,
     sessionID: "root",
     id: "msg_tg_1",
     text: "hello",

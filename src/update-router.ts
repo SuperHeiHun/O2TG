@@ -106,10 +106,10 @@ export class UpdateRouter {
       return;
     }
     if (message.poll) return;
-    const rawText = message.text;
-    if (typeof rawText !== "string") return;
-    const text = rawText.trim();
-    if (!text) return;
+    const photo = message.photo?.length ? message.photo.reduce((a, b) => a.width * a.height >= b.width * b.height ? a : b) : undefined;
+    const image = photo ?? (message.document?.mime_type?.startsWith("image/") ? message.document : undefined);
+    const text = message.text?.trim() ?? "";
+    if (!text && !image) return;
 
     if (threadId === GENERAL_TOPIC_THREAD_ID && /^\/settings(?:@[^\s]+)?(?:\s+([\s\S]*))?$/i.test(text)) {
       await this.services.settings.handleSettings(chatId, threadId);
@@ -120,6 +120,20 @@ export class UpdateRouter {
     const record = this.services.store.getByThread(chatId, threadId);
     if (!record) {
       this.services.logger.debug("tg.message.unknown_thread", { chatId, threadId });
+      return;
+    }
+
+    if (image) {
+      if (threadId === GENERAL_TOPIC_THREAD_ID) return;
+      let attachment;
+      try {
+        if (!this.services.telegram.downloadImage) throw new Error("Image download unavailable");
+        attachment = await this.services.telegram.downloadImage(image.file_id);
+      } catch {
+        await this.services.safeSend(chatId, threadId, "⚠️ 无法读取图片，请发送不超过 10 MiB 的 JPEG、PNG、WebP 或 GIF 图片。");
+        return;
+      }
+      await this.services.steering.steerRoot(record, message.caption?.trim() || "请分析这张图片。", userId, message.message_id, chatId, threadId, attachment);
       return;
     }
 

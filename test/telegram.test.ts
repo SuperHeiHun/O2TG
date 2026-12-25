@@ -12,6 +12,24 @@ import type { TgUpdate } from "../src/types.ts";
 
 const TOKEN = "123456:SECRET_TOKEN_xyz";
 
+test("image downloads use getFile, identify bytes and reject oversized or invalid responses", async () => {
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT1kAAAAASUVORK5CYII=";
+  const responses = [new Response(Buffer.from(png, "base64")), new Response("html"), new Response("x", { headers: { "content-length": "11000000" } })];
+  const client = new TelegramClient({ token: TOKEN, logger: createMemoryLogger("debug").logger,
+    fetchImpl: async (url, init) => {
+      if (String(url).endsWith("/getFile")) {
+        assert.deepEqual(JSON.parse(String(init?.body)), { file_id: "abc" });
+        return jsonResponse({ ok: true, result: { file_path: "photos/test.png" } });
+      }
+      assert.equal(String(url), `https://api.telegram.org/file/bot${TOKEN}/photos/test.png`);
+      return responses.shift()!;
+    },
+  });
+  assert.deepEqual(await client.downloadImage("abc"), { uri: `data:image/png;base64,${png}`, name: "telegram.png" });
+  await assert.rejects(client.downloadImage("abc"), /Unsupported/);
+  await assert.rejects(client.downloadImage("abc"), /download failed/);
+});
+
 interface FetchCall {
   url: string;
   body: Record<string, unknown>;

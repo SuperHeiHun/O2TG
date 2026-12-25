@@ -405,6 +405,7 @@ export interface CtxPromptMetadata {
 }
 
 export interface CtxPromptCall {
+  files?: PromptInput["files"];
   sessionID: string;
   id?: string | null;
   text: string;
@@ -563,6 +564,7 @@ export class CtxOpenCodePort implements OpenCodePort {
       sessionID: input.sessionID,
       ...(input.id ? { id: input.id } : {}),
       text: input.text,
+      ...(input.files?.length ? { files: input.files } : {}),
       delivery: input.delivery ?? "steer",
       ...(metadata && Object.keys(metadata).length > 0 ? { metadata } : {}),
     };

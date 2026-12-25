@@ -150,6 +150,7 @@ export interface FormInfo {
 }
 
 export interface PromptInput {
+  files?: { uri: string; name: string }[];
   sessionID: string;
   id?: string;
   text: string;
@@ -209,6 +210,9 @@ export interface TgPoll {
 }
 
 export interface TgMessage {
+  caption?: string;
+  photo?: { file_id: string; width: number; height: number; file_size?: number }[];
+  document?: { file_id: string; mime_type?: string; file_size?: number };
   message_id: number;
   date?: number;
   chat?: TgChat;
@@ -284,6 +288,7 @@ export interface SendTextOptions {
 }
 
 export interface TelegramPort {
+  downloadImage?(fileId: string): Promise<{ uri: string; name: string }>;
   getMe(): Promise<TgUser>;
   /** Register the bot command menu shown in Telegram clients. */
   setMyCommands(commands: ReadonlyArray<TgBotCommand>): Promise<void>;
