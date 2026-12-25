@@ -211,7 +211,8 @@ test("child sessions share the parent topic with subagent prefixes and ignore in
   await ctx.gateway.handleEvent(ev("session.execution.succeeded", { sessionID: "ses_child" }, { created: 1500 }));
   const contents = ctx.telegram.textContents();
   assert.ok(contents.includes("🔧 工具活动\n📖 读取: [explore] src/child.ts"));
-  assert.ok(contents.includes("✅ 完成 · 500ms · 子代理 explore\n📖 读取 1 次 · 1 个文件: src/child.ts"));
+  assert.ok(contents.includes("📝 本轮文件活动 · 子代理 explore\n\n📖 读取 1 次 · 1 个文件\nsrc/child.ts"));
+  assert.ok(contents.includes("✅ 完成 · 500ms · 子代理 explore\n📖 读取 1 次 · 1 个文件"));
 });
 
 test("session.created with fork metadata opens a new topic and notes the fork in the parent", async () => {
@@ -516,13 +517,13 @@ test("tool activity batches reads, edits and failures, flushes on timer/text, an
 
   await ctx.gateway.handleEvent(ev("session.execution.succeeded", { sessionID: "ses_tools" }, { created: 2500 }));
   const files = ctx.telegram.texts.at(-2)!;
-  const header = "📝 本轮修改文件 · 3 个\n";
-  const body = "src/a.ts\nlib/d.ts\nsrc/e.ts";
-  assert.equal(files.text, header + body);
-  assert.deepEqual(files.entities, [{ type: "expandable_blockquote", offset: header.length, length: body.length }]);
+  assert.deepEqual(files.entities?.map(({ type, offset, length }) => {
+    assert.equal(type, "expandable_blockquote");
+    return files.text.slice(offset, offset + length);
+  }), ["src/a.ts\nlib/d.ts\nsrc/e.ts", "lib\nsrc", "src/a.ts ×2\nsrc/b.ts"]);
   assert.equal(
     ctx.telegram.lastText()!.text,
-    "✅ 完成 · 1.5s\n✏️ 编辑 3 次 · 3 个文件\n📁 修改目录: lib, src\n📖 读取 3 次 · 2 个文件: src/a.ts\nsrc/b.ts",
+    "✅ 完成 · 1.5s\n✏️ 编辑 3 次 · 3 个文件\n📖 读取 3 次 · 2 个文件",
   );
   assert.ok(ctx.telegram.texts.every((item) => item.threadId === root.threadId));
 });
@@ -549,7 +550,8 @@ test("every successful execution is summarized; interruption flushes tools and r
     [
       "✅ 完成 · 1.0s",
       "🔧 工具活动\n📖 读取: src/a.ts",
-      "⏹ 已停止（用户停止）\n📖 读取 1 次 · 1 个文件: src/a.ts",
+      "📝 本轮文件活动\n\n📖 读取 1 次 · 1 个文件\nsrc/a.ts",
+      "⏹ 已停止（用户停止）\n📖 读取 1 次 · 1 个文件",
     ],
   );
   assert.ok(ctx.telegram.texts.every((item) => item.threadId === root.threadId));
@@ -624,7 +626,7 @@ test("execution failure sends a failure notice followed by a single-choice retry
   assert.equal(failure.threadId, root.threadId);
   assert.equal(
     failure.text,
-    "❌ 执行失败\n类型: ProviderError\nHTTP 429\nrate limited\n📖 读取 1 次 · 1 个文件: src/a.ts",
+    "❌ 执行失败\n类型: ProviderError\nHTTP 429\nrate limited\n📖 读取 1 次 · 1 个文件",
   );
   assert.equal(ctx.telegram.polls.length, 1);
   const poll = ctx.telegram.polls[0]!;

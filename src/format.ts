@@ -352,20 +352,42 @@ export function formatToolBatch(entries: ReadonlyArray<ToolBatchEntry>): string 
   return lines.length > 1 ? lines.join("\n") : undefined;
 }
 
+function editedDirectories(stats: ExecutionStats): string[] {
+  return [...new Set([...stats.editedFiles.keys()].map(dirnameOf))].sort();
+}
+
+export function formatFileActivity(stats: ExecutionStats, label?: string) {
+  const entities: { type: "expandable_blockquote"; offset: number; length: number }[] = [];
+  let text = childTitle("📝 本轮文件活动", label);
+  function section(title: string, paths: string[]) {
+    if (!paths.length) return;
+    text += `\n\n${title}\n`;
+    const body = paths.join("\n");
+    entities.push({ type: "expandable_blockquote", offset: text.length, length: body.length });
+    text += body;
+  }
+  const counted = ([path, count]: [string, number]) => count > 1 ? `${path} ×${count}` : path;
+  const dirs = editedDirectories(stats);
+  section(`✏️ 编辑 ${stats.editCalls} 次 · ${stats.editedFiles.size} 个文件`, [...stats.editedFiles].map(counted));
+  section(`📁 修改目录 · ${dirs.length} 个`, dirs);
+  section(`📖 读取 ${stats.readCalls} 次 · ${stats.readFiles.size} 个文件`, [...stats.readFiles].map(counted));
+  return entities.length ? { text, entities } : undefined;
+}
+
 /** Summary lines for edits (count, files, directories) and reads. */
-export function formatStatsLines(stats: ExecutionStats): string[] {
+export function formatStatsLines(stats: ExecutionStats, includePaths = true): string[] {
   const lines: string[] = [];
   if (stats.toolCalls > 0 && stats.editCalls === 0 && stats.readCalls === 0) {
     lines.push(`🔧 工具调用 ${stats.toolCalls} 次`);
   }
   if (stats.editCalls > 0) {
     lines.push(`✏️ 编辑 ${stats.editCalls} 次 · ${stats.editedFiles.size} 个文件`);
-    const dirs = [...new Set([...stats.editedFiles.keys()].map(dirnameOf))].sort();
+    const dirs = includePaths ? editedDirectories(stats) : [];
     if (dirs.length > 0) lines.push(`📁 修改目录: ${formatList(dirs, 12)}`);
   }
   if (stats.readCalls > 0) {
-    const files = [...stats.readFiles.keys()].sort();
-    lines.push(`📖 读取 ${stats.readCalls} 次 · ${files.length} 个文件${files.length > 0 ? `: ${files.join("\n")}` : ""}`);
+    const files = includePaths ? [...stats.readFiles.keys()].sort() : [];
+    lines.push(`📖 读取 ${stats.readCalls} 次 · ${stats.readFiles.size} 个文件${files.length > 0 ? `: ${files.join("\n")}` : ""}`);
   }
   return lines;
 }
@@ -394,7 +416,7 @@ export function formatCompletion(stats: ExecutionStats, durationMs: number | und
     }
     lines.push(`🔄 API 调用：${stats.modelCalls} 次`);
   }
-  return [...lines, ...formatStatsLines(stats)].join("\n");
+  return [...lines, ...formatStatsLines(stats, false)].join("\n");
 }
 
 export function formatFailure(
@@ -406,13 +428,13 @@ export function formatFailure(
   if (error.type) lines.push(`类型: ${error.type}`);
   if (error.status !== undefined) lines.push(`HTTP ${error.status}`);
   lines.push(truncateText((error.message ?? "").trim() || "未知错误", 1500));
-  lines.push(...formatStatsLines(stats));
+  lines.push(...formatStatsLines(stats, false));
   return lines.join("\n");
 }
 
 export function formatInterrupted(stats: ExecutionStats, reason: string | undefined, childLabel?: string): string {
   const reasonText = reason ? `（${reason}）` : "";
-  return [childTitle(`⏹ 已停止${reasonText}`, childLabel), ...formatStatsLines(stats)].join("\n");
+  return [childTitle(`⏹ 已停止${reasonText}`, childLabel), ...formatStatsLines(stats, false)].join("\n");
 }
 
 // ---------------------------------------------------------------------------

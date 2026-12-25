@@ -4,6 +4,7 @@ import {
   formatDuration,
   formatChildText,
   formatCompletion,
+  formatFileActivity,
   formatFailure,
   formatInterrupted,
   formatUserMessage,
@@ -240,15 +241,13 @@ export class ExecutionController {
     exec.stats.outputTokens += Math.max(0, output);
   }
 
-  private async sendEditedFiles(record: SessionRecord, stats: ExecutionStats): Promise<void> {
-    if (!stats.editedFiles.size) return;
+  private async sendFileActivity(record: SessionRecord, stats: ExecutionStats): Promise<void> {
+    const activity = formatFileActivity(stats, labelFor(record));
+    if (!activity) return;
     const owner = this.services.store.getTopicOwner(record.sessionID) ?? record;
-    const label = labelFor(record);
-    const header = `📝 本轮修改文件 · ${stats.editedFiles.size} 个${label ? ` · 子代理 ${label}` : ""}\n`;
-    const files = [...stats.editedFiles].map(([path, count]) => count > 1 ? `${path} ×${count}` : path).join("\n");
-    await this.services.safeSend(owner.chatId, owner.threadId, header + files, {
+    await this.services.safeSend(owner.chatId, owner.threadId, activity.text, {
       silent: this.services.settings().silentToolNotifications,
-      entities: [{ type: "expandable_blockquote", offset: header.length, length: files.length }],
+      entities: activity.entities,
     });
   }
 
@@ -266,7 +265,7 @@ export class ExecutionController {
     const durationMs = stats.startedAt !== undefined ? Math.max(0, endedAt - stats.startedAt) : undefined;
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
     const summary = formatCompletion(stats, durationMs, labelFor(record), this.services.settings().showTps);
-    await this.sendEditedFiles(record, stats);
+    await this.sendFileActivity(record, stats);
     await this.services.safeSend(owner.chatId, owner.threadId, this.services.withModel(summary, exec?.model ?? record.model));
   }
 
@@ -340,7 +339,7 @@ export class ExecutionController {
     };
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
     const summary = formatFailure(stats, error, labelFor(record));
-    await this.sendEditedFiles(record, stats);
+    await this.sendFileActivity(record, stats);
     await this.services.safeSend(owner.chatId, owner.threadId, this.services.withModel(summary, exec?.model ?? record.model));
     await this.services.sendRetryPoll(owner, sessionID, error);
   }
@@ -357,7 +356,7 @@ export class ExecutionController {
     const stats = exec.stats;
     this.clearExecution(sessionID);
     if (!hasActivity(stats)) return;
-    await this.sendEditedFiles(record, stats);
+    await this.sendFileActivity(record, stats);
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
     await this.services.safeSend(
       owner.chatId,
