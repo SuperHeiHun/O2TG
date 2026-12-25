@@ -286,8 +286,12 @@ export class ExecutionController {
     const lines = [`🗜️ 会话压缩完成${duration}`];
     if (tokenCount !== undefined && tokenCount > 0) lines.push(`压缩输出: ${tokenCount} tokens`);
     const text = asString(data.text)?.trim();
-    if (text) lines.push(`摘要:\n${truncateText(text, 1800)}`);
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
+    if (text && this.services.config.richMessages) {
+      const markdown = `${lines.join("\n")}\n\n**摘要:**\n\n${text}`;
+      return this.services.safeSendRich(owner.chatId, owner.threadId, markdown);
+    }
+    if (text) lines.push(`摘要:\n${truncateText(text, 1800)}`);
     await this.services.safeSend(owner.chatId, owner.threadId, lines.join("\n"));
   }
 

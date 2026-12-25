@@ -564,13 +564,29 @@ test("session.idle is a fallback summary signal when the succeeded event was mis
   assert.equal(texts.at(-1), "✅ 完成 · 1.0s");
 });
 
-test("manual compaction completion is reported with its summary", async () => {
+test("compaction sends the full Markdown summary once in the original topic", async () => {
   const ctx = await setup();
+  const root = await createRoot(ctx, "ses_rich_compaction");
+  const text = `## 目标\n\n${"内容".repeat(900)}\n\n\`\`\`ts\nconst n = 42;\n\`\`\``;
+  const before = ctx.telegram.texts.length;
+  await ctx.gateway.handleEvent(ev("session.compaction.ended", {
+    sessionID: "ses_rich_compaction", text, tokens: { output: 42 },
+  }));
+  assert.deepEqual(ctx.telegram.richTexts, [{
+    chatId: CHAT_ID, threadId: root.threadId,
+    markdown: `🗜️ 会话压缩完成\n压缩输出: 42 tokens\n\n**摘要:**\n\n${text}`,
+  }]);
+  assert.equal(ctx.telegram.texts.length, before + 1);
+});
+
+test("manual compaction completion keeps plain text when rich messages are disabled", async () => {
+  const ctx = await setup({ config: { richMessages: false } });
   const root = await createRoot(ctx, "ses_compaction_events");
   await ctx.gateway.handleEvent(ev("session.compaction.started", { sessionID: "ses_compaction_events" }, { created: 1000 }));
   await ctx.gateway.handleEvent(ev("session.compaction.ended", {
     sessionID: "ses_compaction_events", reason: "manual", text: "保留用户目标和已完成实现。", tokens: { output: 42 },
   }, { created: 2500 }));
+  assert.equal(ctx.telegram.richTexts.length, 0);
   assert.equal(ctx.telegram.lastText()!.threadId, root.threadId);
   assert.equal(ctx.telegram.lastText()!.text, "🗜️ 会话压缩完成 · 1.5s\n压缩输出: 42 tokens\n摘要:\n保留用户目标和已完成实现。");
 });
