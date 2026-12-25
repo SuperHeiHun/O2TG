@@ -1097,6 +1097,29 @@ test("a resumed prompt keeps first-token timing and sums unique steps over the f
   assert.equal(ctx.telegram.lastText()!.text, "✅ 完成 · 4.0s\n⚡ 首字响应：400ms\n🚀 API TPS：50.0\n📊 平均 TPS：25.0\n📤 总输出：100 tokens\n💭 推理：20 tokens\n⏱ 模型请求：2.0s\n🔧 工具及其他耗时：2.0s\n🔄 API 调用：2 次");
 });
 
+test("execution without inbox reports first output once and distinguishes zero reasoning from missing usage", async () => {
+  const ctx = await setup();
+  const sessionID = "ses_no_inbox";
+  await createRoot(ctx, sessionID);
+  for (const event of [
+    ev("session.execution.started", { sessionID }, { created: 1000 }),
+    ev("session.reasoning.ended", { sessionID, text: "private" }, { created: 1500 }),
+    ev("session.step.started", { sessionID }, { created: 1600 }),
+    ev("session.text.delta", { sessionID, delta: "x" }, { created: 1700 }),
+    ev("session.step.ended", { sessionID, tokens: { output: 5, reasoning: 0 } }, { created: 1800 }),
+    ev("session.execution.succeeded", { sessionID }, { created: 1900 }),
+  ]) await ctx.gateway.handleEvent(event);
+  assert.deepEqual(ctx.telegram.textContents().filter(t => t.startsWith("⚡ 首字")), ["⚡ 首字响应：≤ 500ms"]);
+  assert.doesNotMatch(ctx.telegram.textContents().join(""), /private/);
+  assert.match(ctx.telegram.lastText()!.text, /推理：0 tokens/);
+  await ctx.gateway.handleEvent(ev("session.step.started", { sessionID }, { created: 2000 }));
+  await ctx.gateway.handleEvent(ev("session.text.delta", { sessionID, delta: "x" }, { created: 2200 }));
+  await ctx.gateway.handleEvent(ev("session.step.ended", { sessionID, tokens: { output: 5 } }, { created: 2300 }));
+  await ctx.gateway.handleEvent(ev("session.execution.succeeded", { sessionID }, { created: 2400 }));
+  assert.match(ctx.telegram.lastText()!.text, /首字响应：200ms/);
+  assert.match(ctx.telegram.lastText()!.text, /推理：未上报/);
+});
+
 test("first-token latency is reported once from Telegram message to first text delta", async () => {
   let now = 5000;
   const ctx = await setup({ now: () => now });

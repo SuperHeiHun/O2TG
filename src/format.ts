@@ -246,6 +246,8 @@ export type ToolBatchEntry =
 export interface ExecutionStats {
   startedAt?: number;
   firstTokenMs?: number;
+  firstTokenUpperBound?: boolean;
+  reasoningReported?: boolean;
   editCalls: number;
   editedFiles: Map<string, number>;
   readCalls: number;
@@ -377,7 +379,7 @@ export function formatCompletion(stats: ExecutionStats, durationMs: number | und
   const head = childTitle(duration ? `✅ 完成 · ${duration}` : "✅ 完成", childLabel);
   const lines = [head];
   const first = formatDuration(stats.firstTokenMs);
-  if (first) lines.push(`⚡ 首字响应：${first}`);
+  if (first) lines.push(`⚡ 首字响应：${stats.firstTokenUpperBound ? "≤ " : ""}${first}`);
   const timed = stats.timedCalls === stats.modelCalls && stats.modelMs > 0;
   if (showTps && stats.outputTokens > 0) {
     if (timed) lines.push(`🚀 API TPS：${(stats.outputTokens * 1000 / stats.modelMs).toFixed(1)}`);
@@ -385,7 +387,7 @@ export function formatCompletion(stats: ExecutionStats, durationMs: number | und
   }
   if (stats.modelCalls) {
     lines.push(`📤 总输出：${stats.outputTokens} tokens`);
-    if (stats.reasoningTokens) lines.push(`💭 推理：${stats.reasoningTokens} tokens`);
+    lines.push(stats.reasoningReported || stats.reasoningTokens ? `💭 推理：${stats.reasoningTokens} tokens` : "💭 推理：未上报");
     if (timed) {
       lines.push(`⏱ 模型请求：${formatDuration(stats.modelMs)}`);
       if (durationMs !== undefined && durationMs >= stats.modelMs) lines.push(`🔧 工具及其他耗时：${formatDuration(durationMs - stats.modelMs)}`);

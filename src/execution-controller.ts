@@ -174,6 +174,7 @@ export class ExecutionController {
     await this.services.closeRetryPollsForExecution(sessionID);
     // Resumed executions can emit another start within the same prompt.
     const round = this.executionFor(sessionID, event.created);
+    if (record.kind !== "child" && round.stats.firstTokenMs === undefined) round.awaitingToken = true;
     if (!round.fromPrompt && event.created !== undefined && event.created < round.startedAt) {
       round.stats.startedAt = round.startedAt = event.created;
     }
@@ -182,22 +183,29 @@ export class ExecutionController {
 
   async handleDelta(id: string | undefined, event: OpenCodeEvent): Promise<void> {
     const round = id ? this.getExecution(id) : undefined;
-    if (id && round?.awaitingToken && asString(asRecord(event.data).delta)?.trim()) {
+    const ended = event.type.endsWith(".ended");
+    // A final reply after tool work is too late to approximate the first token.
+    if (ended && (event.created === undefined || round?.stats.toolCalls || round?.tools.size)) return;
+    if (id && round?.awaitingToken && asString(asRecord(event.data)[ended ? "text" : "delta"])?.trim()) {
       const owner = this.services.store.getTopicOwner(id) ?? this.services.store.getSession(id);
       if (!owner) return;
-      round.awaitingToken = false;
       const elapsed = (event.created ?? this.services.now()) - round.startedAt;
+      if (elapsed < 0) return;
+      round.awaitingToken = false;
       round.stats.firstTokenMs = elapsed;
+      round.stats.firstTokenUpperBound = ended;
       const model = round.model ?? this.services.store.getSession(id)?.model;
-      await this.services.safeSend(owner.chatId, owner.threadId, this.services.withModel(`⚡ 首字响应：${formatDuration(elapsed)}`, model));
+      await this.services.safeSend(owner.chatId, owner.threadId, this.services.withModel(`⚡ 首字响应：${ended ? "≤ " : ""}${formatDuration(elapsed)}`, model));
     }
   }
 
   async handleStepStarted(id: string | undefined, event: OpenCodeEvent): Promise<void> {
-    if (id && await this.services.recordForEvent(id, event)) {
+    const record = id && await this.services.recordForEvent(id, event);
+    if (id && record) {
       const data = asRecord(event.data);
       const started = asNumber(data.started) ?? event.created;
       const exec = this.executionFor(id, started);
+      if (record.kind !== "child" && exec.stats.firstTokenMs === undefined) exec.awaitingToken = true;
       if (started !== undefined) exec.stepStarts.set(asString(data.assistantMessageID) ?? "", started);
       const model = parseModelRef(data.model);
       if (model) exec.model = model;
@@ -224,7 +232,11 @@ export class ExecutionController {
       exec.stats.modelMs += event.created - start;
       exec.stats.timedCalls++;
     }
-    exec.stats.reasoningTokens += Math.max(0, asNumber(tokens.reasoning) ?? 0);
+    const reasoning = asNumber(tokens.reasoning);
+    if (reasoning !== undefined) {
+      exec.stats.reasoningReported = true;
+      exec.stats.reasoningTokens += Math.max(0, reasoning);
+    }
     exec.stats.outputTokens += Math.max(0, output);
   }
 
@@ -285,6 +297,8 @@ export class ExecutionController {
     const tokenCount = asNumber(tokens.output);
     const lines = [`🗜️ 会话压缩完成${duration}`];
     if (tokenCount !== undefined && tokenCount > 0) lines.push(`压缩输出: ${tokenCount} tokens`);
+    const reasoning = asNumber(tokens.reasoning);
+    if (reasoning !== undefined) lines.push(`💭 推理：${reasoning} tokens`);
     const text = asString(data.text)?.trim();
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
     if (text && this.services.config.richMessages) {

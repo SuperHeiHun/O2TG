@@ -58,8 +58,10 @@ export class EventRouter {
         await this.services.execution.tools.handleShellEnded(event);
         return;
       case "session.text.ended":
+        await this.services.execution.handleDelta(id, event);
         await this.services.execution.handleTextEnded(event);
         return;
+      case "session.reasoning.ended":
       case "session.text.delta":
       case "session.reasoning.delta":
       case "session.tool.input.delta":
@@ -123,7 +125,6 @@ export class EventRouter {
         await this.handleFormCancelled(event);
         return;
       default:
-        // Reasoning events (`session.reasoning.*`), deltas, steps, permissions, etc. are intentionally ignored.
         return;
     }
   }
