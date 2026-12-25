@@ -8,7 +8,8 @@
 
 ## 功能特性
 
-- **修改清单**：结算前单独发送成功编辑的文件路径，默认折叠，同一路径合并并标记次数。没有记录到文件时不发送。
+- **文件活动**：编辑文件、修改目录、读取文件在同一条消息中分别折叠，重复读写标记次数。
+- **图片输入**：发送照片或原图文件，用配文指定分析任务。
 - **结算速度**：API TPS 按已完成模型步骤的总输出除以累计请求秒数计算（含首字等待）；平均 TPS 按整轮秒数计算。步骤计时不完整时省略 API TPS 和时间拆分。推理 tokens 单独列出。
 
 - **会话即话题**：新的根会话自动创建论坛话题；会话重命名同步话题名；分叉会话创建新话题并在原话题提示；子代理会话折叠到所属话题。
@@ -46,11 +47,14 @@
    `https://api.telegram.org/bot<TOKEN>/getUpdates` 查看 `chat.id`，或把消息转发给 `@RawDataBot` 等工具。
 5. 获取你自己的 Telegram 用户 ID（例如通过 `@userinfobot`），用于白名单 `allowedUserIds`。
 
-### 2. 安装并构建
+### 2. 安装插件
+
+从本项目的 [发布记录](CHANGELOG.md) 确认版本，下载 Release 附件 `opencode-telegram-bot-1.0.0.zip`，解压到固定位置即可跳到第 3 步。npm 公共仓库的同名版本不是此安装包。升级前请备份 `O2TG.toml`。
+
+若使用源码，请在项目根目录执行：
 
 ```powershell
-cd E:\Test\Temp\opencode-telegram-bot
-npm install
+npm ci
 npm run build
 ```
 
@@ -62,13 +66,22 @@ npm run build
 
 存在 `O2TG.toml` 时使用该文件的完整配置，避免混用两份白名单；宿主 `enabled: false` 仍可禁用插件。文件不存在时兼容下方旧版 `options`。`/settings` 菜单的开关仍由 OpenCode 存储。执行成功时，结算消息会再次显示本轮测得的首字响应耗时，独立于 TPS 开关。
 
-在 OpenCode 配置文件（如 `~/.config/opencode/opencode.json` 或项目根目录的 `opencode.json`）的 `plugins` 数组中添加一项。推荐用对象形式传入 `options`：
+在 OpenCode 配置文件（如 `~/.config/opencode/opencode.json`）的 `plugins` 数组中添加插件目录，示例路径请替换为实际路径：
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["C:/Tools/opencode-telegram-bot"]
+}
+```
+
+如果未使用 `O2TG.toml`，则改用以下对象形式传入 `options`：
 
 ```json
 {
   "plugins": [
     {
-      "package": "E:/Test/Temp/opencode-telegram-bot",
+      "package": "C:/Tools/opencode-telegram-bot",
       "options": {
         "chatId": -1001234567890,
         "allowedUserIds": [123456789],
@@ -82,8 +95,7 @@ npm run build
 说明：
 
 - `package` 可以是绝对路径、相对配置文件所在目录的相对路径（如 `"./plugins/opencode-telegram-bot"`）或 `file://` URL，指向插件**目录**（不是单个文件）。
-- 请使用带 `options` 的对象形式：字符串条目（`"plugins": ["E:/Test/Temp/opencode-telegram-bot"]`）无法传入 `options`，而 `chatId` 没有环境变量回退，因此字符串形式无法完成配置。
-- 插件目录本身受 OpenCode 监听，修改配置后可按 OpenCode 提示重载，或重启 OpenCode 服务。
+- 保存配置后，在 OpenCode 中执行 `/reload`。
 
 ### 4. 提供 Bot Token
 
