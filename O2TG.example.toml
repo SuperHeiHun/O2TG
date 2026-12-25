@@ -1,0 +1,16 @@
+# Copy to O2TG.toml next to package.json and set your IDs.
+enabled = true
+botTokenEnv = "TELEGRAM_BOT_TOKEN"
+# Alternatively replace botTokenEnv with botTokenFile = 'C:\path\to\token.txt'
+chatId = -1001234567890
+allowedUserIds = [123456789]
+allowAllUsers = false
+
+retryPrompt = "继续"
+shellNotifications = true
+richMessages = true
+syncActiveOnConnect = true
+pollTimeoutSec = 30
+multiSelectSubmitDelayMs = 3500
+toolFlushDelayMs = 1200
+logLevel = "info"
