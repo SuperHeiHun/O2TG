@@ -57,6 +57,46 @@ async function setup(
 
 type Ctx = Awaited<ReturnType<typeof setup>>;
 
+test("/new prompts in General, validates the directory and maps the created session only once", async () => {
+  const ctx = await setup();
+  const dirs: string[] = [];
+  Object.assign(ctx.opencode, { createSession: async (directory: string) => {
+    dirs.push(directory);
+    return { id: "ses_new", title: "workspace" };
+  } });
+  const general = { threadId: 1 };
+  await ctx.gateway.handleUpdate(messageUpdate(1, "/new@testbot", general));
+  assert.match(ctx.telegram.lastText()!.text, /工作区绝对路径/);
+  await ctx.gateway.handleUpdate(messageUpdate(2, process.cwd(), { ...general, userId: USER_ID + 999 }));
+  await ctx.gateway.handleUpdate(messageUpdate(3, "relative/path", general));
+  assert.equal(dirs.length, 0);
+  await ctx.gateway.handleUpdate(messageUpdate(4, `"${process.cwd()}"`, general));
+  await ctx.gateway.handleEvent(ev("session.created", { sessionID: "ses_new", title: "workspace" }));
+  assert.deepEqual(dirs, [process.cwd()]);
+  assert.equal(ctx.telegram.topics.length, 1);
+  await ctx.gateway.handleUpdate(messageUpdate(5, "hello", { threadId: ctx.telegram.topics[0]!.threadId }));
+  assert.equal(ctx.opencode.prompts[0]?.sessionID, "ses_new");
+});
+
+test("/new can be cancelled or given a path directly without steering the current topic", async () => {
+  const ctx = await setup();
+  const { threadId } = await createRoot(ctx, "ses_current");
+  const dirs: string[] = [];
+  Object.assign(ctx.opencode, { createSession: async (directory: string) => {
+    dirs.push(directory);
+    return { id: "ses_other" };
+  } });
+  await ctx.gateway.handleUpdate(messageUpdate(1, "/new", { threadId }));
+  await ctx.gateway.handleUpdate(messageUpdate(2, "/cancel", { threadId }));
+  assert.match(ctx.telegram.lastText()!.text, /已取消新建/);
+  await ctx.gateway.handleUpdate(messageUpdate(3, `/new@otherbot ${process.cwd()}`, { threadId }));
+  await ctx.gateway.handleUpdate(messageUpdate(4, `/new ${process.cwd()}`, { threadId }));
+  assert.deepEqual(dirs, [process.cwd()]);
+  assert.equal(ctx.telegram.topics.length, 2);
+  assert.deepEqual(ctx.opencode.interrupts, []);
+  assert.deepEqual(ctx.opencode.prompts, []);
+});
+
 test("permission approval is scoped to the child, authorized, single-use and deduplicated", async () => {
   const ctx = await setup();
   const root = await createRoot(ctx, "ses_perm");

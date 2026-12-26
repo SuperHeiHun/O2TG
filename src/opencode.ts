@@ -432,6 +432,7 @@ export interface CtxSessionInfoLike {
 export interface PluginCtxLike {
   location?: { directory?: string } | null;
   session: {
+    create?(input: { location: { directory: string } }): Promise<CtxSessionInfoLike>;
     get(input: { sessionID: string }): Promise<CtxSessionInfoLike>;
     prompt(input: CtxPromptCall): Promise<unknown>;
     interrupt(input: { sessionID: string; resume?: boolean }): Promise<unknown>;
@@ -478,6 +479,13 @@ export class CtxOpenCodePort implements OpenCodePort {
     this.ctx = ctx;
     this.formsClient = formsClient;
     this.logger = logger;
+  }
+
+  async createSession(directory: string): Promise<{ id: string; title?: string }> {
+    if (!this.ctx.session.create) throw new Error("session.create unavailable");
+    const session = await this.ctx.session.create({ location: { directory } });
+    if (!session.id) throw new Error("Missing created session ID");
+    return { id: session.id, title: session.title ?? undefined };
   }
 
   async getSession(sessionID: string): Promise<SessionInfo | undefined> {

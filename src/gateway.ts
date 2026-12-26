@@ -104,7 +104,7 @@ export class Gateway {
       sleep: options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
     });
     this.updates = new UpdateRouter({
-      ...services, forms, models, retries, execution, steering, cleanup, permissions,
+      ...services, forms, models, retries, execution, steering, cleanup, permissions, sessions,
       settings: this.settings,
       botUsername: () => this.botUsername,
     });

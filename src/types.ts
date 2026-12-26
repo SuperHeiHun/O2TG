@@ -167,6 +167,7 @@ export interface PromptInput {
  * `CtxOpenCodePort` (plugin ctx + the forms HTTP endpoint); tests inject a fake.
  */
 export interface OpenCodePort {
+  createSession?(directory: string): Promise<{ id: string; title?: string }>;
   getSession(sessionID: string): Promise<SessionInfo | undefined>;
   listActiveSessionIDs(): Promise<string[]>;
   listForms(sessionID: string): Promise<FormInfo[]>;

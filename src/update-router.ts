@@ -1,3 +1,6 @@
+import { stat } from "node:fs/promises";
+import path from "node:path";
+import type { SessionController } from "./session-controller.ts";
 import type { SessionCleanup } from "./session-cleanup.ts";
 import { contextUsage } from "./context-usage.ts";
 import type { PermissionController } from "./permission-controller.ts";
@@ -22,6 +25,7 @@ function helpText(): string {
     "直接在本话题发送文字：会打断 OpenCode 当前执行并把消息发给它（steer）。",
     "",
     "命令：",
+    "/new <工作区绝对路径> 创建新会话和话题",
     "/status 查看当前会话状态",
     "/compact 压缩当前会话上下文",
     "/modellist 按提供商选择并切换模型",
@@ -40,6 +44,7 @@ function helpText(): string {
 }
 
 interface Services extends GatewayServices {
+  sessions: SessionController;
   permissions: PermissionController;
   forms: FormController;
   settings: SettingsController;
@@ -52,6 +57,7 @@ interface Services extends GatewayServices {
 }
 
 export class UpdateRouter {
+  private readonly awaitingDirectory = new Map<string, number>();
   private readonly services: Services;
 
   constructor(services: Services) {
@@ -62,6 +68,7 @@ export class UpdateRouter {
     try {
       await this.services.telegram.setMyCommands([
         { command: "start", description: "开始使用 / 查看帮助" },
+        { command: "new", description: "指定工作区目录创建新会话" },
         { command: "help", description: "查看帮助" },
         { command: "status", description: "查看会话状态" },
         { command: "settings", description: "在 General 话题调整 Bot 全局设置" },
@@ -121,6 +128,9 @@ export class UpdateRouter {
     if (typeof threadId !== "number") return;
 
     const record = this.services.store.getByThread(chatId, threadId);
+    if (!image && text && userId !== undefined && (record || threadId === GENERAL_TOPIC_THREAD_ID)) {
+      if (await this.handleNewSession(chatId, threadId, userId, text)) return;
+    }
     if (!record) {
       this.services.logger.debug("tg.message.unknown_thread", { chatId, threadId });
       return;
@@ -159,6 +169,59 @@ export class UpdateRouter {
   }
 
   /** Returns true when the command was recognized and fully handled. */
+  private async handleNewSession(chatId: number, threadId: number, userId: number, text: string): Promise<boolean> {
+    const key = `${chatId}:${threadId}:${userId}`;
+    const now = this.services.now();
+    const match = /^\/(new|cancel)(?:@(\w+))?(?:\s+([\s\S]*))?$/i.exec(text);
+    const waiting = this.awaitingDirectory.has(key);
+    if (!waiting && match?.[1]?.toLowerCase() !== "new") return false;
+    if (match?.[2] && match[2].toLowerCase() !== this.services.botUsername()) return true;
+    const send = (message: string) => this.services.safeSend(chatId, threadId, message);
+    if (match?.[1]?.toLowerCase() === "cancel") {
+      this.awaitingDirectory.delete(key);
+      await send("已取消新建会话。");
+      return true;
+    }
+    if (!match && /^\/(stop|status|help|start|edit|compact|model|modellist|m|done|skip)(?:@\w+)?(?:\s|$)/i.test(text)) return false;
+    if (!match && now >= this.awaitingDirectory.get(key)!) {
+      this.awaitingDirectory.delete(key);
+      await send("新建会话已超时，请重新发送 /new。");
+      return true;
+    }
+    const input = match ? match[3]?.trim() : text;
+    if (!input) {
+      if (await send("📁 请输入 OpenCode 所在机器上已存在的工作区绝对路径（5 分钟内有效），或发送 /cancel 取消。")) {
+        this.awaitingDirectory.set(key, now + 300_000);
+      }
+      return true;
+    }
+    const directory = input.replace(/^(["'])(.*)\1$/, "$2");
+    const absolute = process.platform === "win32" ? /^[a-z]:[\\/]/i.test(directory) : path.isAbsolute(directory);
+    if (!absolute || /[\r\n\0]/.test(directory) || !(await stat(directory).catch(() => undefined))?.isDirectory()) {
+      await send(`⚠️ 请指定已存在的工作区绝对路径。${waiting ? "请重新输入，或发送 /cancel 取消。" : "用法：/new <目录>"}`);
+      return true;
+    }
+    this.awaitingDirectory.delete(key);
+    let session;
+    try {
+      if (!this.services.opencode.createSession) throw new Error("session.create unavailable");
+      session = await this.services.opencode.createSession(directory);
+    } catch {
+      await send("⚠️ OpenCode 创建会话失败，请检查工作区访问权限。");
+      return true;
+    }
+    try {
+      await this.services.sessions.handleSessionCreated({
+        type: "session.created", data: { sessionID: session.id, title: session.title, location: { directory } },
+      });
+      const topic = this.services.store.getSession(session.id);
+      await send(`✅ 已创建新会话，请前往话题：${topic?.topicName ?? session.id}`);
+    } catch {
+      await send(`⚠️ 会话 ${session.id} 已创建，但话题绑定失败，请检查机器人管理话题权限。`);
+    }
+    return true;
+  }
+
   private async handleCommand(
     command: string,
     record: SessionRecord,
