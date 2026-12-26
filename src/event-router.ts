@@ -5,8 +5,10 @@ import { asRecord, asString, parseFormInfo, eventSessionID } from "./event-paylo
 import type { GatewayServices } from "./gateway-services.ts";
 import type { SessionController } from "./session-controller.ts";
 import type { ExecutionController } from "./execution-controller.ts";
+import type { PermissionController } from "./permission-controller.ts";
 
 interface Services extends GatewayServices {
+  permissions: PermissionController;
   forms: FormController;
   sessions: SessionController;
   execution: ExecutionController;
@@ -40,6 +42,7 @@ export class EventRouter {
         await this.services.sessions.handleSessionForked(event);
         return;
       case "session.deleted":
+        if (id) await this.services.permissions.close(id);
         await this.services.sessions.handleSessionDeleted(event);
         return;
       case "session.renamed":
@@ -115,6 +118,23 @@ export class EventRouter {
       case "session.inbox.enqueued":
         await this.services.execution.handleInboxEnqueued(event);
         return;
+      case "permission.asked": {
+        const data = asRecord(event.data);
+        const requestID = asString(data.id);
+        const action = asString(data.action);
+        if (!id || !requestID || !action) return;
+        const record = await this.services.sessions.recordForEvent(id, event);
+        if (record) await this.services.permissions.ask(record, {
+          id: requestID, action, message: asString(data.message),
+          resources: Array.isArray(data.resources) ? data.resources.filter((r): r is string => typeof r === "string") : [],
+        });
+        return;
+      }
+      case "permission.replied": {
+        const requestID = asString(asRecord(event.data).requestID);
+        if (id && requestID) await this.services.permissions.close(id, requestID);
+        return;
+      }
       case "form.created":
         await this.handleFormCreated(event);
         return;
@@ -217,6 +237,7 @@ export class EventRouter {
         }
       }
       if (!record) continue;
+      await this.services.permissions.sync(record);
       let forms: FormInfo[];
       try {
         forms = await this.services.opencode.listForms(sessionID);

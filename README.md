@@ -337,7 +337,7 @@ OpenCode V2 的 `question` 工具通过表单提问（`form.created`，`metadata
 | 命令 | 说明 |
 | --- | --- |
 | `/help`、`/start` | 显示帮助 |
-| `/status` | 显示当前会话状态：会话标题与 ID、话题/子代理归属、代理、模型、目录、执行中/空闲及当前统计、待回答表单、待处理重试数 |
+| `/status` | 显示会话、模型、上下文用量（最近一步上报的 token 数、模型窗口上限和占比）、目录、执行状态及统计、待回答表单、待处理重试数 |
 | `/compact` | 请求 OpenCode 在合适的步骤边界压缩当前会话上下文 |
 | `/modellist` | 按提供商分组，点击模型切换当前会话。翻页、返回和切换结果都在原消息中更新。 |
 | `/settings` | **仅 General 话题**：打开 Bot 全局设置菜单，调整工具/Shell 消息静默通知与 TPS 显示 |
@@ -438,7 +438,7 @@ test/             node:test 单元测试与集成测试（使用内存存储与 
 
 - Telegram 图片按单条消息处理，相册不会合并；语音、贴纸等其他附件不会转发。
 - 不显示思考/推理过程（`session.reasoning.*`），也不展示助手文本的流式增量（仅在 `session.text.ended` 时发送完整文本）。
-- 不提供权限请求（permission）的审批界面：从 Telegram 发送文字、选择重试、`/stop` 或 `/edit` 时，待处理的权限请求会被自动拒绝。
+- 权限申请通过非匿名单选投票确认，第一位获准用户的有效选择生效：「仅允许本次」或「拒绝」。子代理申请发到所属话题。发送新提示、选择重试、`/stop` 或 `/edit` 时仍会拒绝待处理的权限请求。
 - 工具活动仅展示读取与编辑/写入/补丁类工具及工具失败，其它工具调用不展示。
 - 助手回复默认通过 Rich Messages 渲染 Markdown；若 Telegram Bot API 不支持或拒绝 `sendRichMessage`，会自动降级为纯文本（不再渲染格式），并记录 `telegram.rich_message.fallback`。
 - Shell 通知以静默消息发送（`disable_notification: true`），不会响铃或弹出通知；输出过长时截断到 2500 字符。

@@ -32,6 +32,8 @@ export function parseModelInfo(value: unknown): ModelInfo | undefined {
     ...(typeof value.modelID === "string" && value.modelID ? { modelID: value.modelID } : {}),
     ...(typeof value.name === "string" && value.name ? { name: value.name } : {}),
     ...(typeof value.enabled === "boolean" ? { enabled: value.enabled } : {}),
+    ...(isRecord(value.limit) && typeof value.limit.context === "number" && Number.isSafeInteger(value.limit.context) && value.limit.context > 0
+      ? { contextLimit: value.limit.context } : {}),
     ...(typeof value.status === "string" ? { status: value.status } : {}),
   };
 }

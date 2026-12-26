@@ -341,7 +341,7 @@ export class FakeOpenCode implements OpenCodePort {
     return [...(this.permissions.get(sessionID) ?? [])];
   }
 
-  async replyPermission(sessionID: string, requestID: string, decision: "reject"): Promise<void> {
+  async replyPermission(sessionID: string, requestID: string, decision: "once" | "reject"): Promise<void> {
     this.log.push(`opencode.replyPermission:${requestID}:${decision}`);
     if (this.failReplyPermission) throw this.failReplyPermission;
     this.permissionReplies.push({ sessionID, requestID, decision });

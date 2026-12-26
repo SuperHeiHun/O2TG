@@ -57,6 +57,57 @@ async function setup(
 
 type Ctx = Awaited<ReturnType<typeof setup>>;
 
+test("permission approval is scoped to the child, authorized, single-use and deduplicated", async () => {
+  const ctx = await setup();
+  const root = await createRoot(ctx, "ses_perm");
+  await createChild(ctx, "ses_perm", "ses_sub", { agent: "explore" });
+  const request = { id: "p1", sessionID: "ses_sub", action: "read", resources: ["a.txt"] };
+  ctx.opencode.permissions.set(request.sessionID, [request]);
+  await ctx.gateway.handleEvent(ev("permission.asked", request));
+  await ctx.gateway.handleEvent(ev("permission.asked", request));
+  assert.equal(ctx.telegram.polls.length, 1);
+  const poll = ctx.telegram.polls[0]!;
+  assert.equal(poll.threadId, root.threadId);
+  assert.match(poll.question, /explore.*read.*a\.txt/s);
+  assert.equal(poll.isAnonymous, false);
+  await ctx.gateway.handleUpdate(pollAnswerUpdate(1, poll.pollId, [0], USER_ID + 999));
+  await ctx.gateway.handleUpdate(pollAnswerUpdate(2, poll.pollId, []));
+  assert.equal(ctx.opencode.permissionReplies.length, 0);
+  await ctx.gateway.handleUpdate(pollAnswerUpdate(3, poll.pollId, [0]));
+  await ctx.gateway.handleUpdate(pollAnswerUpdate(4, poll.pollId, [1]));
+  assert.deepEqual(ctx.opencode.permissionReplies, [{ sessionID: "ses_sub", requestID: "p1", decision: "once" }]);
+  assert.equal(ctx.telegram.stoppedPolls.length, 1);
+});
+
+test("permission polls reject explicitly and ignore already settled requests", async () => {
+  const ctx = await setup();
+  const sessionID = "ses_perms";
+  await createRoot(ctx, sessionID);
+  const requests = ["a", "b", "c"].map(id => ({ id, sessionID, action: "edit", resources: [id] }));
+  ctx.opencode.permissions.set(sessionID, [requests[0]!]);
+  for (const request of requests) await ctx.gateway.handleEvent(ev("permission.asked", request));
+  await ctx.gateway.handleEvent(ev("permission.replied", { sessionID, requestID: "b", reply: "once" }));
+  for (const [i, poll] of ctx.telegram.polls.entries()) await ctx.gateway.handleUpdate(pollAnswerUpdate(i + 1, poll.pollId, [i === 0 ? 1 : 0]));
+  assert.deepEqual(ctx.opencode.permissionReplies, [{ sessionID, requestID: "a", decision: "reject" }]);
+  assert.equal(ctx.telegram.stoppedPolls.length, 3);
+});
+
+test("status uses only the last context step including cached tokens and resets after compaction", async () => {
+  const ctx = await setup();
+  const model = { providerID: "p", id: "model" };
+  const { threadId } = await createRoot(ctx, "ses_usage", { model });
+  ctx.opencode.models = [{ ...model, contextLimit: 10000 }];
+  ctx.opencode.contexts.set("ses_usage", [
+    { type: "assistant", tokens: { input: 8000 } },
+    { type: "assistant", tokens: { input: 900, output: 50, reasoning: 50, cache: { read: 700, write: 300 } } },
+  ]);
+  await ctx.gateway.handleUpdate(messageUpdate(1, "/status", { threadId }));
+  assert.match(ctx.telegram.lastText()!.text, /上下文: 2,000 \/ 10,000 tokens（20\.0%）/);
+  ctx.opencode.contexts.get("ses_usage")!.push({ type: "compaction" });
+  await ctx.gateway.handleUpdate(messageUpdate(2, "/status", { threadId }));
+  assert.match(ctx.telegram.lastText()!.text, /压缩后待更新/);
+});
+
 async function createRoot(
   ctx: Ctx,
   sessionID: string,
@@ -950,6 +1001,7 @@ test("commands: /help, /start, /status, /stop, form commands, mentions and unkno
       "会话: 命令测试 · ses_cmd",
       "话题: 命令测试",
       "代理: build",
+      "上下文: 尚未上报",
       "目录: E:\\proj",
       "执行: 空闲",
       "待回答表单: 无",

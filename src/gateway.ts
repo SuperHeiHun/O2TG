@@ -1,4 +1,5 @@
 import { SessionCleanup } from "./session-cleanup.ts";
+import { PermissionController } from "./permission-controller.ts";
 import { FormController } from "./forms.ts";
 import type { Logger } from "./logger.ts";
 import { BotStore } from "./store.ts";
@@ -67,7 +68,8 @@ export class Gateway {
     });
     const services: GatewayServices = { config, telegram, opencode, logger, now, store: this.store, safeSend };
     const forms = this.forms;
-    const cleanup = new SessionCleanup({ ...services, forms });
+    const permissions = new PermissionController(services);
+    const cleanup = new SessionCleanup({ ...services, forms, permissions });
     const models = new ModelController(services);
     // Cross-controller callbacks run only after construction, inside the gateway queue.
     const retries = new RetryController({
@@ -102,11 +104,11 @@ export class Gateway {
       sleep: options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
     });
     this.updates = new UpdateRouter({
-      ...services, forms, models, retries, execution, steering, cleanup,
+      ...services, forms, models, retries, execution, steering, cleanup, permissions,
       settings: this.settings,
       botUsername: () => this.botUsername,
     });
-    this.events = new EventRouter({ ...services, forms, sessions, execution });
+    this.events = new EventRouter({ ...services, forms, sessions, execution, permissions });
   }
 
   // -- lifecycle ------------------------------------------------------------

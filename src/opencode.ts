@@ -110,7 +110,10 @@ function parseSessionMessage(value: unknown): SessionMessage | undefined {
   const type = typeof value.type === "string" && value.type ? value.type : undefined;
   if (!type) return undefined;
   const time = isRecord(value.time) && typeof value.time.created === "number" ? { created: value.time.created } : undefined;
+  const model = parseModelRef(value.model);
   return {
+    ...(model ? { model } : {}),
+    ...(isRecord(value.tokens) ? { tokens: value.tokens } : {}),
     ...(typeof value.id === "string" && value.id ? { id: value.id } : {}),
     type,
     ...(typeof value.text === "string" ? { text: value.text } : {}),
@@ -443,6 +446,7 @@ export interface PluginCtxLike {
         sessionID?: string | null;
         action?: string | null;
         resources?: ReadonlyArray<string>;
+        message?: string;
       }>
     >;
     reply(input: { sessionID: string; requestID: string; decision: "once" | "always" | "reject"; message?: string }): Promise<unknown>;
@@ -534,13 +538,14 @@ export class CtxOpenCodePort implements OpenCodePort {
         id: item.id,
         ...(typeof item.sessionID === "string" ? { sessionID: item.sessionID } : {}),
         ...(typeof item.action === "string" ? { action: item.action } : {}),
+        ...(typeof item.message === "string" ? { message: item.message } : {}),
         ...(Array.isArray(item.resources) ? { resources: [...item.resources] } : {}),
       });
     }
     return result;
   }
 
-  async replyPermission(sessionID: string, requestID: string, decision: "reject"): Promise<void> {
+  async replyPermission(sessionID: string, requestID: string, decision: "once" | "reject"): Promise<void> {
     await this.ctx.permission.reply({ sessionID, requestID, decision });
   }
 

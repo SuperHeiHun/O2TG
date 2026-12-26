@@ -20,6 +20,7 @@ export interface ModelRef {
 }
 
 export interface ModelInfo {
+  contextLimit?: number;
   id: string;
   modelID?: string;
   providerID: string;
@@ -40,6 +41,8 @@ export interface TokenUsageInfo {
 }
 
 export interface SessionMessage {
+  tokens?: Record<string, unknown>;
+  model?: ModelRef;
   id?: string;
   type?: string;
   text?: string;
@@ -93,6 +96,7 @@ export interface SessionInfo {
 }
 
 export interface PermissionRequest {
+  message?: string;
   id: string;
   sessionID?: string;
   action?: string;
@@ -169,7 +173,7 @@ export interface OpenCodePort {
   replyForm(sessionID: string, formID: string, answer: FormAnswer): Promise<void>;
   cancelForm(sessionID: string, formID: string, message?: string): Promise<void>;
   listPermissions(sessionID: string): Promise<PermissionRequest[]>;
-  replyPermission(sessionID: string, requestID: string, decision: "reject"): Promise<void>;
+  replyPermission(sessionID: string, requestID: string, decision: "once" | "reject"): Promise<void>;
   /** Must call `session.interrupt({ sessionID, resume: false })`. */
   interrupt(sessionID: string): Promise<void>;
   /** Request context compaction for the session (runs at the next step boundary). */

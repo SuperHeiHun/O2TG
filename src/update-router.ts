@@ -1,4 +1,6 @@
 import type { SessionCleanup } from "./session-cleanup.ts";
+import { contextUsage } from "./context-usage.ts";
+import type { PermissionController } from "./permission-controller.ts";
 import { isChatAllowed, isUserAllowed } from "./config.ts";
 import { buildTopicName, formatStatsLines, truncateText } from "./format.ts";
 import type { FormController } from "./forms.ts";
@@ -38,6 +40,7 @@ function helpText(): string {
 }
 
 interface Services extends GatewayServices {
+  permissions: PermissionController;
   forms: FormController;
   settings: SettingsController;
   models: ModelController;
@@ -170,7 +173,7 @@ export class UpdateRouter {
         await this.services.safeSend(chatId, threadId, helpText());
         return true;
       case "status":
-        await this.services.safeSend(chatId, threadId, this.buildStatusText(record, chatId, threadId));
+        await this.services.safeSend(chatId, threadId, this.buildStatusText(record, chatId, threadId, await contextUsage(this.services.opencode, owner)));
         return true;
       case "compact":
         try {
@@ -263,6 +266,7 @@ export class UpdateRouter {
   private async handlePollAnswer(answer: TgPollAnswer): Promise<void> {
     const pollId = asString(answer?.poll_id);
     if (!pollId) return;
+    if (await this.services.permissions.answer(answer)) return;
     if (await this.services.retries.handleRetryPollAnswer(pollId, answer)) return;
     if (await this.services.models.handleModelPollAnswer(pollId, answer)) return;
     const optionIds = Array.isArray(answer.option_ids) ? answer.option_ids : [];
@@ -271,7 +275,7 @@ export class UpdateRouter {
 
   // -- status / helpers -----------------------------------------------------
 
-  buildStatusText(record: SessionRecord, chatId: number, threadId: number): string {
+  buildStatusText(record: SessionRecord, chatId: number, threadId: number, usage?: string): string {
     const owner = this.services.store.getTopicOwner(record.sessionID) ?? record;
     const lines: string[] = ["📊 会话状态"];
     lines.push(`会话: ${record.title || "(未命名)"} · ${record.sessionID}`);
@@ -282,6 +286,7 @@ export class UpdateRouter {
     }
     if (owner.agent) lines.push(`代理: ${owner.agent}`);
     if (owner.model) lines.push(`模型: ${this.services.models.modelLabel(owner.model)}`);
+    if (usage) lines.push(`上下文: ${usage}`);
     if (owner.directory) lines.push(`目录: ${owner.directory}`);
     const exec = this.services.execution.getExecution(owner.sessionID);
     lines.push(`执行: ${exec ? "进行中" : "空闲"}`);

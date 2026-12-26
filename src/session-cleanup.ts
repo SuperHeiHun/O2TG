@@ -1,10 +1,12 @@
 import type { FormController } from "./forms.ts";
+import type { PermissionController } from "./permission-controller.ts";
 import { isAlreadySettledError } from "./opencode.ts";
 import { describeError } from "./telegram.ts";
 import type { FormInfo, PermissionRequest } from "./types.ts";
 import type { GatewayServices } from "./gateway-services.ts";
 
 interface Services extends GatewayServices {
+  permissions: PermissionController;
   forms: FormController;
 }
 
@@ -53,6 +55,7 @@ export class SessionCleanup {
   async rejectPendingPermissions(sessionIDs: ReadonlyArray<string>): Promise<void> {
     for (const sessionID of sessionIDs) {
       let permissions: PermissionRequest[] = [];
+      await this.services.permissions.close(sessionID);
       try {
         permissions = await this.services.opencode.listPermissions(sessionID);
       } catch (error) {
