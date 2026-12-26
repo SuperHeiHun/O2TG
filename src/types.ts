@@ -313,6 +313,7 @@ export interface TelegramPort {
 // ---------------------------------------------------------------------------
 
 export interface BotConfig {
+  language?: import("./i18n.ts").Language;
   enabled: boolean;
   botToken: string;
   chatId: number;

@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { formatEditResult, truncateText } from "./format.ts";
 import type { SessionCleanup } from "./session-cleanup.ts";
 import { isSessionBusyError } from "./opencode.ts";
@@ -39,7 +40,7 @@ export class SteeringController {
     const rootID = owner.sessionID;
     await this.services.retries.closeRetryPollsForRoot(rootID);
     const tree = this.services.cleanup.sessionTreeIDs(rootID);
-    await this.services.cleanup.cancelPendingForms(tree, "用户发送了新消息，已取消表单");
+    await this.services.cleanup.cancelPendingForms(tree, t("steer.cancelForm"));
     await this.services.cleanup.rejectPendingPermissions(tree);
     try {
       await this.services.opencode.interrupt(rootID);
@@ -60,11 +61,11 @@ export class SteeringController {
     } catch (error) {
       if (image) {
         this.services.logger.warn("gateway.steer.image_failed", { sessionID: rootID });
-        await this.services.safeSend(chatId, threadId, "⚠️ 图片提交失败，请检查当前模型是否支持图片输入。");
+        await this.services.safeSend(chatId, threadId, t("steer.imageFailed"));
         return;
       }
       this.services.logger.warn("gateway.steer.prompt_failed", { sessionID: rootID, error: describeError(error) });
-      await this.services.safeSend(chatId, threadId, `⚠️ 发送失败：${truncateText(describeError(error), 300)}`);
+      await this.services.safeSend(chatId, threadId, t("steer.failed", truncateText(describeError(error), 300)));
     }
   }
 
@@ -74,7 +75,7 @@ export class SteeringController {
     const rootID = owner.sessionID;
     await this.services.retries.closeRetryPollsForRoot(rootID);
     const tree = this.services.cleanup.sessionTreeIDs(rootID);
-    await this.services.cleanup.cancelPendingForms(tree, "用户请求回退，已取消表单");
+    await this.services.cleanup.cancelPendingForms(tree, t("edit.cancelForm"));
     await this.services.cleanup.rejectPendingPermissions(tree);
     for (const sessionID of tree) {
       try {
@@ -92,7 +93,7 @@ export class SteeringController {
     }
     const messageID = found?.id ?? owner.lastUserMessageID;
     if (!messageID) {
-      await this.services.safeSend(chatId, threadId, "⚠️ 未找到可回退的用户消息（会话可能已被压缩或清空）。");
+      await this.services.safeSend(chatId, threadId, t("edit.missing"));
       return;
     }
     const promptText = found?.text ?? owner.lastUserPrompt ?? "";
@@ -113,9 +114,9 @@ export class SteeringController {
       }
     }
     if (lastError !== undefined || !revert) {
-      const failure = lastError ?? new Error("OpenCode 未返回回退结果");
+      const failure = lastError ?? new Error(t("edit.noResult"));
       this.services.logger.warn("gateway.edit.revert_failed", { sessionID: rootID, messageID, error: describeError(failure) });
-      await this.services.safeSend(chatId, threadId, `⚠️ 回退失败：${truncateText(describeError(failure), 300)}`);
+      await this.services.safeSend(chatId, threadId, t("edit.failed", truncateText(describeError(failure), 300)));
       return;
     }
     await this.services.safeSend(chatId, threadId, formatEditResult(promptText, revert));

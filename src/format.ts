@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import path from "node:path";
 import type { RevertInfo, ShellInfo, ShellOutputInfo } from "./types.ts";
 
@@ -36,7 +37,7 @@ export function shortSessionID(sessionID: string): string {
 export function buildTopicName(title: string | undefined, sessionID: string, maxLength = TELEGRAM_TOPIC_NAME_LIMIT): string {
   const limit = Math.max(1, Math.min(TELEGRAM_TOPIC_NAME_LIMIT, maxLength));
   const clean = title ? normalizeInline(title) : "";
-  const name = clean || `OpenCode 会话 ${shortSessionID(sessionID)}`;
+  const name = clean || t("topic.default", shortSessionID(sessionID));
   return truncateText(name, limit);
 }
 
@@ -297,12 +298,12 @@ function withLabel(text: string, label: string | undefined): string {
 
 function formatList(items: string[], max: number): string {
   if (items.length <= max) return items.join(", ");
-  return `${items.slice(0, max).join(", ")} 等 ${items.length} 个`;
+  return t("list.total", items.slice(0, max).join(", "), items.length);
 }
 
 export function formatToolBatch(entries: ReadonlyArray<ToolBatchEntry>): string | undefined {
   if (entries.length === 0) return undefined;
-  const lines: string[] = ["🔧 工具活动"];
+  const lines: string[] = [t("tools.activity")];
 
   const readCounts = new Map<string, { display: string; count: number }>();
   for (const entry of entries) {
@@ -319,7 +320,7 @@ export function formatToolBatch(entries: ReadonlyArray<ToolBatchEntry>): string 
   }
   if (readCounts.size > 0) {
     for (const value of readCounts.values()) {
-      lines.push(`📖 读取: ${value.display}${value.count > 1 ? ` ×${value.count}` : ""}`);
+      lines.push(t("tools.read", value.display, value.count > 1 ? ` ×${value.count}` : ""));
     }
   }
 
@@ -336,17 +337,17 @@ export function formatToolBatch(entries: ReadonlyArray<ToolBatchEntry>): string 
     }
     const toolText = [...tools.entries()].map(([tool, count]) => (count > 1 ? `${tool}×${count}` : tool)).join(", ");
     if (files.size > 0) {
-      lines.push(`✏️ 编辑 ${edits.length} 次 · ${files.size} 个文件`);
-      for (const value of files.values()) lines.push(`✏️ 编辑: ${value.display} (${value.tool})`);
+      lines.push(t("stats.edits", edits.length, files.size));
+      for (const value of files.values()) lines.push(t("tools.edit", value.display, value.tool));
     } else {
-      lines.push(`✏️ 编辑 ${edits.length} 次: ${toolText}`);
+      lines.push(t("tools.editCount", edits.length, toolText));
     }
   }
 
   const failures = entries.filter((e): e is Extract<ToolBatchEntry, { kind: "failure" }> => e.kind === "failure");
   for (const failure of failures) {
     const where = failure.paths.length > 0 ? ` ${failure.paths.map(p => withLabel(p, failure.label)).join("\n")}` : "";
-    lines.push(`⚠️ 工具失败: ${failure.tool}${where} — ${truncateText(failure.message.replace(/\s+/g, " ").trim() || "未知错误", 300)}`);
+    lines.push(t("tools.failed", failure.tool, where, truncateText(failure.message.replace(/\s+/g, " ").trim() || t("common.unknownError"), 300)));
   }
 
   return lines.length > 1 ? lines.join("\n") : undefined;
@@ -358,7 +359,7 @@ function editedDirectories(stats: ExecutionStats): string[] {
 
 export function formatFileActivity(stats: ExecutionStats, label?: string) {
   const entities: { type: "expandable_blockquote"; offset: number; length: number }[] = [];
-  let text = childTitle("📝 本轮文件活动", label);
+  let text = childTitle(t("files.activity"), label);
   function section(title: string, paths: string[]) {
     if (!paths.length) return;
     text += `\n\n${title}\n`;
@@ -368,9 +369,9 @@ export function formatFileActivity(stats: ExecutionStats, label?: string) {
   }
   const counted = ([path, count]: [string, number]) => count > 1 ? `${path} ×${count}` : path;
   const dirs = editedDirectories(stats);
-  section(`✏️ 编辑 ${stats.editCalls} 次 · ${stats.editedFiles.size} 个文件`, [...stats.editedFiles].map(counted));
-  section(`📁 修改目录 · ${dirs.length} 个`, dirs);
-  section(`📖 读取 ${stats.readCalls} 次 · ${stats.readFiles.size} 个文件`, [...stats.readFiles].map(counted));
+  section(t("stats.edits", stats.editCalls, stats.editedFiles.size), [...stats.editedFiles].map(counted));
+  section(t("files.directories", dirs.length), dirs);
+  section(t("stats.reads", stats.readCalls, stats.readFiles.size), [...stats.readFiles].map(counted));
   return entities.length ? { text, entities } : undefined;
 }
 
@@ -378,43 +379,43 @@ export function formatFileActivity(stats: ExecutionStats, label?: string) {
 export function formatStatsLines(stats: ExecutionStats, includePaths = true): string[] {
   const lines: string[] = [];
   if (stats.toolCalls > 0 && stats.editCalls === 0 && stats.readCalls === 0) {
-    lines.push(`🔧 工具调用 ${stats.toolCalls} 次`);
+    lines.push(t("stats.calls", stats.toolCalls));
   }
   if (stats.editCalls > 0) {
-    lines.push(`✏️ 编辑 ${stats.editCalls} 次 · ${stats.editedFiles.size} 个文件`);
+    lines.push(t("stats.edits", stats.editCalls, stats.editedFiles.size));
     const dirs = includePaths ? editedDirectories(stats) : [];
-    if (dirs.length > 0) lines.push(`📁 修改目录: ${formatList(dirs, 12)}`);
+    if (dirs.length > 0) lines.push(t("stats.directories", formatList(dirs, 12)));
   }
   if (stats.readCalls > 0) {
     const files = includePaths ? [...stats.readFiles.keys()].sort() : [];
-    lines.push(`📖 读取 ${stats.readCalls} 次 · ${stats.readFiles.size} 个文件${files.length > 0 ? `: ${files.join("\n")}` : ""}`);
+    lines.push(t("stats.readPaths", stats.readCalls, stats.readFiles.size, files.length > 0 ? `: ${files.join("\n")}` : ""));
   }
   return lines;
 }
 
 function childTitle(base: string, childLabel: string | undefined): string {
-  return childLabel ? `${base} · 子代理 ${childLabel}` : base;
+  return childLabel ? t("common.child", base, childLabel) : base;
 }
 
 export function formatCompletion(stats: ExecutionStats, durationMs: number | undefined, childLabel?: string, showTps = true): string {
   const duration = formatDuration(durationMs);
-  const head = childTitle(duration ? `✅ 完成 · ${duration}` : "✅ 完成", childLabel);
+  const head = childTitle(duration ? t("stats.completedTime", duration) : t("stats.completed"), childLabel);
   const lines = [head];
   const first = formatDuration(stats.firstTokenMs);
-  if (first) lines.push(`⚡ 首字响应：${stats.firstTokenUpperBound ? "≤ " : ""}${first}`);
+  if (first) lines.push(t("stats.firstToken", stats.firstTokenUpperBound ? "≤ " : "", first));
   const timed = stats.timedCalls === stats.modelCalls && stats.modelMs > 0;
   if (showTps && stats.outputTokens > 0) {
-    if (timed) lines.push(`🚀 API TPS：${(stats.outputTokens * 1000 / stats.modelMs).toFixed(1)}`);
-    if (durationMs && durationMs > 0) lines.push(`📊 平均 TPS：${(stats.outputTokens * 1000 / durationMs).toFixed(1)}`);
+    if (timed) lines.push(t("stats.api", (stats.outputTokens * 1000 / stats.modelMs).toFixed(1)));
+    if (durationMs && durationMs > 0) lines.push(t("stats.average", (stats.outputTokens * 1000 / durationMs).toFixed(1)));
   }
   if (stats.modelCalls) {
-    lines.push(`📤 总输出：${stats.outputTokens} tokens`);
-    lines.push(stats.reasoningReported || stats.reasoningTokens ? `💭 推理：${stats.reasoningTokens} tokens` : "💭 推理：未上报");
+    lines.push(t("stats.output", stats.outputTokens));
+    lines.push(stats.reasoningReported || stats.reasoningTokens ? t("stats.reasoning", stats.reasoningTokens) : t("stats.noReasoning"));
     if (timed) {
-      lines.push(`⏱ 模型请求：${formatDuration(stats.modelMs)}`);
-      if (durationMs !== undefined && durationMs >= stats.modelMs) lines.push(`🔧 工具及其他耗时：${formatDuration(durationMs - stats.modelMs)}`);
+      lines.push(t("stats.duration", formatDuration(stats.modelMs)));
+      if (durationMs !== undefined && durationMs >= stats.modelMs) lines.push(t("stats.tools", formatDuration(durationMs - stats.modelMs)));
     }
-    lines.push(`🔄 API 调用：${stats.modelCalls} 次`);
+    lines.push(t("stats.requests", stats.modelCalls));
   }
   return [...lines, ...formatStatsLines(stats, false)].join("\n");
 }
@@ -424,17 +425,17 @@ export function formatFailure(
   error: { type?: string; message?: string; status?: number },
   childLabel?: string,
 ): string {
-  const lines = [childTitle("❌ 执行失败", childLabel)];
-  if (error.type) lines.push(`类型: ${error.type}`);
+  const lines = [childTitle(t("stats.failed"), childLabel)];
+  if (error.type) lines.push(t("stats.type", error.type));
   if (error.status !== undefined) lines.push(`HTTP ${error.status}`);
-  lines.push(truncateText((error.message ?? "").trim() || "未知错误", 1500));
+  lines.push(truncateText((error.message ?? "").trim() || t("common.unknownError"), 1500));
   lines.push(...formatStatsLines(stats, false));
   return lines.join("\n");
 }
 
 export function formatInterrupted(stats: ExecutionStats, reason: string | undefined, childLabel?: string): string {
-  const reasonText = reason ? `（${reason}）` : "";
-  return [childTitle(`⏹ 已停止${reasonText}`, childLabel), ...formatStatsLines(stats, false)].join("\n");
+  const reasonText = reason ? t("stats.reason", reason) : "";
+  return [childTitle(t("stats.stopped", reasonText), childLabel), ...formatStatsLines(stats, false)].join("\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -444,34 +445,34 @@ export function formatInterrupted(stats: ExecutionStats, reason: string | undefi
 function shellStatusText(status: string | undefined, exit?: number): string {
   switch (status) {
     case "exited":
-      return exit === undefined || exit === 0 ? "已完成" : "已退出";
+      return exit === undefined || exit === 0 ? t("shell.done") : t("shell.exited");
     case "timeout":
-      return "已超时";
+      return t("shell.timeout");
     case "killed":
-      return "已终止";
+      return t("shell.killed");
     case "running":
-      return "运行中";
+      return t("shell.running");
     default:
-      return status || "已结束";
+      return status || t("shell.ended");
   }
 }
 
 export function formatShellStarted(shell: ShellInfo, childLabel?: string): string | undefined {
   const command = (shell.command ?? "").trim();
   if (!command && !shell.id) return undefined;
-  const head = `🐚 Shell 开始${shell.id ? ` · ${truncateText(shell.id, 24)}` : ""}`;
+  const head = t("shell.start", shell.id ? ` · ${truncateText(shell.id, 24)}` : "");
   const lines = [childTitle(head, childLabel)];
-  if (command) lines.push(`命令: ${truncateText(command, 1200)}`);
-  if (shell.cwd) lines.push(`目录: ${truncateText(shell.cwd, 300)}`);
+  if (command) lines.push(t("shell.command", truncateText(command, 1200)));
+  if (shell.cwd) lines.push(t("common.directory", truncateText(shell.cwd, 300)));
   return lines.join("\n");
 }
 
 export function formatShellEnded(shell: ShellInfo, output: ShellOutputInfo | undefined, childLabel?: string): string | undefined {
   const command = (shell.command ?? "").trim();
   if (!command && !shell.id) return undefined;
-  const parts = ["🐚 Shell 结束", shellStatusText(shell.status, shell.exit)];
-  if (shell.exit !== undefined && !(shell.status === "exited" && shell.exit === 0)) parts.push(`退出码 ${shell.exit}`);
-  if (shell.signal) parts.push(`信号 ${shell.signal}`);
+  const parts = [t("shell.end"), shellStatusText(shell.status, shell.exit)];
+  if (shell.exit !== undefined && !(shell.status === "exited" && shell.exit === 0)) parts.push(t("shell.exit", shell.exit));
+  if (shell.signal) parts.push(t("shell.signal", shell.signal));
   const started = shell.time?.started;
   const completed = shell.time?.completed;
   if (typeof started === "number" && typeof completed === "number" && completed >= started) {
@@ -479,13 +480,13 @@ export function formatShellEnded(shell: ShellInfo, output: ShellOutputInfo | und
     if (duration) parts.push(duration);
   }
   const lines = [childTitle(parts.join(" · "), childLabel)];
-  if (command) lines.push(`命令: ${truncateText(command, 1200)}`);
+  if (command) lines.push(t("shell.command", truncateText(command, 1200)));
   const rawOutput = (output?.output ?? "").replace(/\s+$/, "");
   if (rawOutput) {
-    const suffix = output?.truncated ? "\n…（输出已截断）" : "";
-    lines.push(`输出:\n${truncateText(rawOutput, 2500)}${suffix}`);
+    const suffix = output?.truncated ? t("shell.truncated") : "";
+    lines.push(t("shell.output", truncateText(rawOutput, 2500), suffix));
   } else {
-    lines.push("输出: （无输出）");
+    lines.push(t("shell.empty"));
   }
   return lines.join("\n");
 }
@@ -495,16 +496,16 @@ export function formatShellEnded(shell: ShellInfo, output: ShellOutputInfo | und
 // ---------------------------------------------------------------------------
 
 export function formatEditResult(promptText: string, revert?: RevertInfo): string {
-  const lines: string[] = ["↩️ 已打断当前执行并回退到上一条用户消息"];
+  const lines: string[] = [t("edit.done")];
   const files: string[] = [];
   for (const item of revert?.files ?? []) {
     const file = typeof item === "string" ? item : item?.file ?? item?.path;
     if (file && !files.includes(file)) files.push(file);
   }
-  if (files.length > 0) lines.push(`已恢复 ${files.length} 个文件: ${formatList(files, 10)}`);
+  if (files.length > 0) lines.push(t("edit.files", files.length, formatList(files, 10)));
   const prompt = promptText.trim();
-  lines.push(prompt ? `已恢复提示词:\n${truncateText(prompt, 1200)}` : "已恢复提示词: （未记录）");
-  lines.push("可直接编辑后重新发送；发送新消息时会自动提交本次回退。");
+  lines.push(prompt ? t("edit.prompt", truncateText(prompt, 1200)) : t("edit.noPrompt"));
+  lines.push(t("edit.hint"));
   return lines.join("\n");
 }
 
@@ -514,22 +515,22 @@ export function formatEditResult(promptText: string, revert?: RevertInfo): strin
 
 /** Telegram poll question: 1..300 chars, optionally advertising free-text answers. */
 export function formatPollQuestion(title: string | undefined, description: string | undefined, customHint: boolean): string {
-  const suffix = customHint ? "\n（也可直接发送文字自定义回答）" : "";
+  const suffix = customHint ? t("form.customHint") : "";
   const maxBody = Math.max(1, TELEGRAM_POLL_QUESTION_LIMIT - suffix.length);
   const cleanTitle = title ? normalizeInline(title) : "";
   const cleanDesc = description ? description.trim() : "";
   let body: string;
   if (cleanTitle && cleanDesc && normalizeInline(cleanDesc) !== cleanTitle) body = `${cleanTitle}\n${cleanDesc}`;
-  else body = cleanDesc || cleanTitle || "请选择";
+  else body = cleanDesc || cleanTitle || t("form.select");
   body = truncateText(body, maxBody);
   return `${body}${suffix}`;
 }
 
 export function formatPollOptionText(option: { label: string; value?: string; description?: string }): string {
-  const label = normalizeInline(option.label || option.value || "选项") || "选项";
+  const label = normalizeInline(option.label || option.value || t("form.option")) || t("form.option");
   const desc = option.description ? normalizeInline(option.description) : "";
   const text = desc && desc !== label ? `${label} — ${desc}` : label;
-  return truncateText(text, TELEGRAM_POLL_OPTION_LIMIT) || "选项";
+  return truncateText(text, TELEGRAM_POLL_OPTION_LIMIT) || t("form.option");
 }
 
 export function formatPollOptionTexts(options: ReadonlyArray<{ label: string; value?: string; description?: string }>): string[] {
@@ -561,18 +562,18 @@ export function formatAnswerSummary(
     const field = fieldsByKey.get(key);
     const title = field?.title || key;
     let display: string;
-    if (Array.isArray(value)) display = value.length > 0 ? value.map((item) => displayValue(field, item)).join("、") : "（空）";
-    else if (typeof value === "boolean") display = value ? "是" : "否";
+    if (Array.isArray(value)) display = value.length > 0 ? value.map((item) => displayValue(field, item)).join(t("common.separator")) : t("common.empty");
+    else if (typeof value === "boolean") display = value ? t("common.yes") : t("common.no");
     else display = displayValue(field, value);
     parts.push(`${title}: ${truncateText(display, 200)}`);
   }
-  return parts.length > 0 ? parts.join("\n") : "（空）";
+  return parts.length > 0 ? parts.join("\n") : t("common.empty");
 }
 
 export function formatUserMessage(text: string): string {
-  return `👤 用户\n${text}`;
+  return t("mirror.user", text);
 }
 
 export function formatChildText(agent: string | undefined, text: string): string {
-  return `🤖 子代理（${agent || "subagent"}）\n${text}`;
+  return t("mirror.child", agent || "subagent", text);
 }

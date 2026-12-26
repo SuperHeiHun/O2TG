@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { isChatAllowed, isUserAllowed } from "./config.ts";
 import {
   formatAnswerSummary,
@@ -126,40 +127,40 @@ function matchOption(options: ReadonlyArray<FormOption> | undefined, token: stri
 
 function validateStringValue(field: FormField, raw: string): { ok: true; value: string } | { ok: false; error: string } {
   const value = raw.trim();
-  if (!value) return { ok: false, error: "回答不能为空。" };
+  if (!value) return { ok: false, error: t("form.empty") };
   if (typeof field.minLength === "number" && value.length < field.minLength) {
-    return { ok: false, error: `至少需要 ${field.minLength} 个字符。` };
+    return { ok: false, error: t("form.minLength", field.minLength) };
   }
   if (typeof field.maxLength === "number" && value.length > field.maxLength) {
-    return { ok: false, error: `最多允许 ${field.maxLength} 个字符。` };
+    return { ok: false, error: t("form.maxLength", field.maxLength) };
   }
   if (typeof field.pattern === "string" && field.pattern) {
     try {
-      if (!new RegExp(field.pattern).test(value)) return { ok: false, error: `格式不符合要求（${field.pattern}）。` };
+      if (!new RegExp(field.pattern).test(value)) return { ok: false, error: t("form.pattern", field.pattern) };
     } catch {
       // Invalid pattern in the form definition: let OpenCode validate it.
     }
   }
   switch (field.format) {
     case "email":
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return { ok: false, error: "请输入有效的邮箱地址。" };
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return { ok: false, error: t("form.email") };
       break;
     case "uri":
       try {
         const url = new URL(value);
-        if (!url.protocol) return { ok: false, error: "请输入有效的链接（URI）。" };
+        if (!url.protocol) return { ok: false, error: t("form.uri") };
       } catch {
-        return { ok: false, error: "请输入有效的链接（URI）。" };
+        return { ok: false, error: t("form.uri") };
       }
       break;
     case "date":
       if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
-        return { ok: false, error: "请输入有效日期，格式 YYYY-MM-DD。" };
+        return { ok: false, error: t("form.date") };
       }
       break;
     case "date-time":
       if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value) || Number.isNaN(Date.parse(value))) {
-        return { ok: false, error: "请输入有效的日期时间（ISO 8601）。" };
+        return { ok: false, error: t("form.dateTime") };
       }
       break;
     default:
@@ -172,29 +173,29 @@ function validateMultiSelection(field: FormField, values: ReadonlyArray<string>)
   const required = field.required !== false;
   const min = typeof field.minItems === "number" ? field.minItems : required ? 1 : 0;
   const max = typeof field.maxItems === "number" ? field.maxItems : undefined;
-  if (values.length < min) return `至少需要选择 ${min} 项。`;
-  if (max !== undefined && values.length > max) return `最多只能选择 ${max} 项。`;
+  if (values.length < min) return t("form.minItems", min);
+  if (max !== undefined && values.length > max) return t("form.maxItems", max);
   return undefined;
 }
 
 function validateTextAnswer(field: FormField, valueKind: ValueKind, raw: string): TextValidation {
   const text = raw.trim();
-  if (!text) return { ok: false, error: "回答不能为空；如为可选字段请发送 /skip。" };
+  if (!text) return { ok: false, error: t("form.required") };
 
   switch (valueKind) {
     case "boolean": {
       const lower = text.toLowerCase();
       if (["是", "对", "yes", "y", "true", "1"].includes(lower)) return { ok: true, value: true };
       if (["否", "不", "不对", "no", "n", "false", "0"].includes(lower)) return { ok: true, value: false };
-      return { ok: false, error: "请回答「是」或「否」。" };
+      return { ok: false, error: t("form.boolean") };
     }
     case "number":
     case "integer": {
       const n = Number(text);
-      if (!Number.isFinite(n)) return { ok: false, error: "请输入有效数字。" };
-      if (valueKind === "integer" && !Number.isInteger(n)) return { ok: false, error: "请输入整数。" };
-      if (typeof field.minimum === "number" && n < field.minimum) return { ok: false, error: `不能小于 ${field.minimum}。` };
-      if (typeof field.maximum === "number" && n > field.maximum) return { ok: false, error: `不能大于 ${field.maximum}。` };
+      if (!Number.isFinite(n)) return { ok: false, error: t("form.number") };
+      if (valueKind === "integer" && !Number.isInteger(n)) return { ok: false, error: t("form.integer") };
+      if (typeof field.minimum === "number" && n < field.minimum) return { ok: false, error: t("form.minValue", field.minimum) };
+      if (typeof field.maximum === "number" && n > field.maximum) return { ok: false, error: t("form.maxValue", field.maximum) };
       return { ok: true, value: n };
     }
     case "multiselect": {
@@ -202,7 +203,7 @@ function validateTextAnswer(field: FormField, valueKind: ValueKind, raw: string)
         .split(/[\n,，、;；]+/)
         .map((token) => token.trim())
         .filter(Boolean);
-      if (tokens.length === 0) return { ok: false, error: "请至少输入一项。" };
+      if (tokens.length === 0) return { ok: false, error: t("form.one") };
       const options = field.options ?? [];
       const values: string[] = [];
       for (const token of tokens) {
@@ -211,8 +212,8 @@ function validateTextAnswer(field: FormField, valueKind: ValueKind, raw: string)
         if (matched !== undefined) value = matched;
         else if (options.length === 0 || field.custom === true) value = token;
         else {
-          const labels = options.map((option) => option.label || option.value).join("、");
-          return { ok: false, error: `无法识别选项「${truncateText(token, 40)}」。可选：${truncateText(labels, 200)}` };
+          const labels = options.map((option) => option.label || option.value).join(t("common.separator"));
+          return { ok: false, error: t("form.unrecognized", truncateText(token, 40), truncateText(labels, 200)) };
         }
         if (value !== undefined && !values.includes(value)) values.push(value);
       }
@@ -227,8 +228,8 @@ function validateTextAnswer(field: FormField, valueKind: ValueKind, raw: string)
         const matched = matchOption(options, text);
         if (matched !== undefined) return { ok: true, value: matched };
         if (field.custom === true) return validateStringValue(field, text);
-        const labels = options.map((option) => option.label || option.value).join("、");
-        return { ok: false, error: `请从以下选项中选择：${truncateText(labels, 300)}` };
+        const labels = options.map((option) => option.label || option.value).join(t("common.separator"));
+        return { ok: false, error: t("form.choose", truncateText(labels, 300)) };
       }
       return validateStringValue(field, text);
     }
@@ -312,7 +313,7 @@ export class FormController {
 
   private formTitle(form: FormInfo): string {
     const title = form.title?.trim();
-    return title || "表单";
+    return title || t("form.title");
   }
 
   private isResolved(active: ActiveForm, key: string): boolean {
@@ -424,7 +425,7 @@ export class FormController {
         mode: "single",
         valueType: "boolean",
         optionValues: ["true", "false"],
-        optionLabels: ["是", "否"],
+        optionLabels: [t("common.yes"), t("common.no")],
         customHint: false,
       };
     }
@@ -467,26 +468,26 @@ export class FormController {
     const description = field.description?.trim();
     if (description) lines.push(description);
     if (plan.valueKind === "string" && field.options && field.options.length > 0) {
-      const labels = field.options.map((option) => `${option.label || option.value}`).join("、");
-      lines.push(`可选值：${truncateText(labels, 300)}${field.custom === true ? "（也可输入自定义内容）" : ""}`);
+      const labels = field.options.map((option) => `${option.label || option.value}`).join(t("common.separator"));
+      lines.push(t("form.values", truncateText(labels, 300), field.custom === true ? t("form.custom") : ""));
     }
     if (plan.valueKind === "multiselect") {
       if (field.options && field.options.length > 0) {
-        const labels = field.options.map((option) => `${option.label || option.value}`).join("、");
-        lines.push(`可选值：${truncateText(labels, 300)}${field.custom === true ? "（也可输入自定义内容）" : ""}`);
+        const labels = field.options.map((option) => `${option.label || option.value}`).join(t("common.separator"));
+        lines.push(t("form.values", truncateText(labels, 300), field.custom === true ? t("form.custom") : ""));
       }
-      lines.push("多个值请用换行、逗号或顿号分隔。");
+      lines.push(t("form.multiple"));
     }
     if ((plan.valueKind === "number" || plan.valueKind === "integer") && (field.minimum !== undefined || field.maximum !== undefined)) {
       const range: string[] = [];
-      if (field.minimum !== undefined) range.push(`最小 ${field.minimum}`);
-      if (field.maximum !== undefined) range.push(`最大 ${field.maximum}`);
-      lines.push(`范围：${range.join("，")}`);
+      if (field.minimum !== undefined) range.push(t("form.min", field.minimum));
+      if (field.maximum !== undefined) range.push(t("form.max", field.maximum));
+      lines.push(t("form.range", range.join("，")));
     }
-    if (plan.valueKind === "boolean") lines.push("请回答「是」或「否」。");
-    if (field.required === false) lines.push("（可选字段：发送 /skip 跳过）");
-    lines.push("请直接发送文字回答。");
-    lines.push("命令：/skip 跳过可选字段 · /done 提交 · /cancel 取消表单");
+    if (plan.valueKind === "boolean") lines.push(t("form.boolean"));
+    if (field.required === false) lines.push(t("form.optional"));
+    lines.push(t("form.text"));
+    lines.push(t("form.commands"));
     return lines.join("\n");
   }
 
@@ -566,8 +567,8 @@ export class FormController {
   private async present(active: ActiveForm): Promise<void> {
     if (active.settled) return;
     if (active.announceOnShow) {
-      const prefix = active.originLabel ? `🤖 子代理（${active.originLabel}）` : "❓ OpenCode";
-      await this.safeSend(active.chatId, active.threadId, `${prefix} 需要你的回答：${this.formTitle(active.form)}`);
+      const prefix = active.originLabel ? t("form.child", active.originLabel) : "❓ OpenCode";
+      await this.safeSend(active.chatId, active.threadId, t("form.asked", prefix, this.formTitle(active.form)));
       active.announceOnShow = false;
     }
     await this.reconcile(active);
@@ -585,9 +586,9 @@ export class FormController {
   private async sendFieldPoll(active: ActiveForm, field: FormField, plan: Extract<FieldPlan, { kind: "poll" }>): Promise<boolean> {
     const descriptionParts: string[] = [];
     if (field.description?.trim()) descriptionParts.push(field.description.trim());
-    if (plan.mode === "multi") descriptionParts.push("可多选：选好后稍等自动提交，或发送 /done 立即提交。");
-    if (field.required === false) descriptionParts.push("可选：发送 /skip 跳过。");
-    if (plan.mode === "multi" && field.custom === true) descriptionParts.push("也可直接发送文字补充自定义回答。");
+    if (plan.mode === "multi") descriptionParts.push(t("form.multiHint"));
+    if (field.required === false) descriptionParts.push(t("form.skip"));
+    if (plan.mode === "multi" && field.custom === true) descriptionParts.push(t("form.customText"));
     const question = formatPollQuestion(
       fieldTitle(field),
       descriptionParts.join("\n"),
@@ -603,7 +604,7 @@ export class FormController {
         isAnonymous: false,
       });
       const pollId = message?.poll?.id;
-      if (!pollId) throw new Error("sendPoll 未返回 poll id");
+      if (!pollId) throw new Error(t("form.noPollId"));
       const record: FormPollRecord = {
         pollId,
         chatId: active.chatId,
@@ -624,7 +625,7 @@ export class FormController {
       return true;
     } catch (error) {
       this.logger.warn("form.poll.send_failed", { formID: active.form.id, field: field.key, error: describeError(error) });
-      await this.safeSend(active.chatId, active.threadId, `⚠️ 无法发送投票「${fieldTitle(field)}」，已改为文字回答。`);
+      await this.safeSend(active.chatId, active.threadId, t("form.pollFailed", fieldTitle(field)));
       return false;
     }
   }
@@ -765,7 +766,7 @@ export class FormController {
     if (values.length === 0) return false;
     const error = validateMultiSelection(field, values);
     if (error) {
-      await this.safeSend(active.chatId, active.threadId, `⚠️ ${fieldTitle(field)}：${error}`);
+      await this.safeSend(active.chatId, active.threadId, t("form.invalid", fieldTitle(field), error));
       return false;
     }
     await this.closePoll(active, fieldKey);
@@ -803,7 +804,7 @@ export class FormController {
       }
       const result = validateTextAnswer(field, plan.valueKind, text);
       if (!result.ok) {
-        await this.safeSend(chatId, threadId, `⚠️ ${fieldTitle(field)}：${result.error}`);
+        await this.safeSend(chatId, threadId, t("form.invalid", fieldTitle(field), result.error));
         return true;
       }
       active.answers[field.key] = result.value;
@@ -835,7 +836,7 @@ export class FormController {
       if (field.type === "string") {
         const check = validateStringValue(field, text);
         if (!check.ok) {
-          await this.safeSend(chatId, threadId, `⚠️ ${fieldTitle(field)}：${check.error}`);
+          await this.safeSend(chatId, threadId, t("form.invalid", fieldTitle(field), check.error));
           return true;
         }
         await this.closePoll(active, fieldKey);
@@ -851,7 +852,7 @@ export class FormController {
       if (!values.includes(text)) values.push(text);
       const error = validateMultiSelection(field, values);
       if (error) {
-        await this.safeSend(chatId, threadId, `⚠️ ${fieldTitle(field)}：${error}`);
+        await this.safeSend(chatId, threadId, t("form.invalid", fieldTitle(field), error));
         return true;
       }
       await this.closePoll(active, fieldKey);
@@ -874,7 +875,7 @@ export class FormController {
     if (!active) return false;
     switch (command.toLowerCase()) {
       case "cancel":
-        await this.cancelActive(active, "用户在 Telegram 取消表单", true);
+        await this.cancelActive(active, t("form.cancelReason"), true);
         return true;
       case "skip":
         await this.handleSkip(active);
@@ -901,11 +902,11 @@ export class FormController {
       return !!field && isFieldVisible(field, active.answers) && !this.isResolved(active, key);
     });
     if (pendingPollKeys.length === 0) {
-      await this.safeSend(active.chatId, active.threadId, "当前没有可跳过的字段。");
+      await this.safeSend(active.chatId, active.threadId, t("form.noSkip"));
       return;
     }
     if (pendingPollKeys.length > 1) {
-      await this.safeSend(active.chatId, active.threadId, "当前有多个投票：请直接回答，或发送 /done 跳过所有可选字段。");
+      await this.safeSend(active.chatId, active.threadId, t("form.manyPolls"));
       return;
     }
     const field = active.form.fields.find((candidate) => candidate.key === pendingPollKeys[0]);
@@ -914,7 +915,7 @@ export class FormController {
 
   private async trySkipField(active: ActiveForm, field: FormField): Promise<boolean> {
     if (field.required !== false) {
-      await this.safeSend(active.chatId, active.threadId, `⚠️ 「${fieldTitle(field)}」是必填项，不能跳过。`);
+      await this.safeSend(active.chatId, active.threadId, t("form.cannotSkip", fieldTitle(field)));
       return false;
     }
     await this.skipField(active, field);
@@ -952,7 +953,7 @@ export class FormController {
       await this.safeSend(
         active.chatId,
         active.threadId,
-        `⚠️ 还有必填项未完成：${requiredPending.map(fieldTitle).join("、")}。请回答后再发送 /done。`,
+        t("form.incomplete", requiredPending.map(fieldTitle).join(t("common.separator"))),
       );
       return;
     }
@@ -1014,7 +1015,7 @@ export class FormController {
         await this.safeSend(
           active.chatId,
           active.threadId,
-          `⚠️ 提交回答失败：${truncateText(describeError(error), 300)}\n请重新回答。`,
+          t("form.retry", truncateText(describeError(error), 300)),
         );
         await this.reconcile(active);
       } else {
@@ -1022,7 +1023,7 @@ export class FormController {
         await this.safeSend(
           active.chatId,
           active.threadId,
-          `⚠️ 提交回答失败：${truncateText(describeError(error), 300)}\n请发送 /cancel 取消表单，或在 OpenCode 中处理。`,
+          t("form.failed", truncateText(describeError(error), 300)),
         );
       }
       return;
@@ -1030,7 +1031,7 @@ export class FormController {
 
     await this.settle(active);
     const summary = formatAnswerSummary(answer, active.form.fields);
-    await this.safeSend(active.chatId, active.threadId, `✅ 已提交回答：${this.formTitle(active.form)}\n${summary}`);
+    await this.safeSend(active.chatId, active.threadId, t("form.submitted", this.formTitle(active.form), summary));
   }
 
   private async cancelActive(active: ActiveForm, message: string, notify: boolean): Promise<void> {
@@ -1044,7 +1045,7 @@ export class FormController {
       }
     }
     await this.settle(active);
-    if (notify) await this.safeSend(active.chatId, active.threadId, `🚫 已取消表单：${this.formTitle(active.form)}`);
+    if (notify) await this.safeSend(active.chatId, active.threadId, t("form.cancelled", this.formTitle(active.form)));
   }
 
   /** Cancel all in-memory forms of a session (used before steering / retry). */
@@ -1098,14 +1099,14 @@ export class FormController {
     if (!active || active.settled || active.settling || active.sessionID !== sessionID) return;
     await this.settle(active);
     const summary = answer && Object.keys(answer).length > 0 ? `\n${formatAnswerSummary(answer, active.form.fields)}` : "";
-    await this.safeSend(active.chatId, active.threadId, `✅ 表单已由其他端回答：${this.formTitle(active.form)}${summary}`);
+    await this.safeSend(active.chatId, active.threadId, t("form.answered", this.formTitle(active.form), summary));
   }
 
   async handleFormCancelled(sessionID: string, formID: string): Promise<void> {
     const active = this.activeForms.get(formID);
     if (!active || active.settled || active.settling || active.sessionID !== sessionID) return;
     await this.settle(active);
-    await this.safeSend(active.chatId, active.threadId, `🚫 表单已取消：${this.formTitle(active.form)}`);
+    await this.safeSend(active.chatId, active.threadId, t("form.externalCancel", this.formTitle(active.form)));
   }
 
   // -- hydration ------------------------------------------------------------
@@ -1122,7 +1123,7 @@ export class FormController {
       if (active.sessionID !== sessionID) continue;
       if (listed.has(active.form.id) || active.settled || active.settling) continue;
       await this.settle(active);
-      await this.safeSend(active.chatId, active.threadId, `ℹ️ 表单已结束：${this.formTitle(active.form)}`);
+      await this.safeSend(active.chatId, active.threadId, t("form.closed", this.formTitle(active.form)));
     }
 
     for (const record of this.store.listFormPollsBySession(sessionID)) {
@@ -1152,7 +1153,7 @@ export class FormController {
     for (const active of [...this.activeForms.values()]) {
       if (keepSessionIDs.has(active.sessionID) || active.settled || active.settling) continue;
       await this.settle(active);
-      await this.safeSend(active.chatId, active.threadId, `ℹ️ 表单已结束：${this.formTitle(active.form)}`);
+      await this.safeSend(active.chatId, active.threadId, t("form.closed", this.formTitle(active.form)));
     }
   }
 

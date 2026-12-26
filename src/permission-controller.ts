@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { isChatAllowed, isUserAllowed } from "./config.ts";
 import { TELEGRAM_POLL_QUESTION_LIMIT } from "./format.ts";
 import type { GatewayServices } from "./gateway-services.ts";
@@ -25,21 +26,21 @@ export class PermissionController {
     for (const item of this.pending.values()) {
       if (item.sessionID === sessionID && item.requestID === request.id) return;
     }
-    const label = record.kind === "child" ? ` · 子代理 ${record.agent || "subagent"}` : "";
+    const label = record.kind === "child" ? t("permission.child", record.agent || "subagent") : "";
     const details = [request.action, ...(request.resources ?? []), request.message].filter(Boolean).join("\n");
-    const question = `🔐 权限申请${label}\n${details}`;
+    const question = t("permission.title", label, details);
     try {
       const long = question.length > TELEGRAM_POLL_QUESTION_LIMIT;
       const ref = request.id.slice(-10);
-      if (long) await this.services.telegram.sendText(chatId, threadId, `申请 #${ref}\n${question}`);
+      if (long) await this.services.telegram.sendText(chatId, threadId, t("permission.details", ref, question));
       const msg = await this.services.telegram.sendPoll({
-        chatId, threadId, question: long ? `🔐 是否允许上方权限申请 #${ref}？` : question,
-        options: [{ text: "仅允许本次" }, { text: "拒绝" }], isAnonymous: false, allowsMultipleAnswers: false,
+        chatId, threadId, question: long ? t("permission.confirm", ref) : question,
+        options: [{ text: t("permission.once") }, { text: t("permission.reject") }], isAnonymous: false, allowsMultipleAnswers: false,
       });
       if (!msg.poll?.id) throw new Error("Missing poll ID");
       this.pending.set(msg.poll.id, { chatId, threadId, sessionID, requestID: request.id, messageId: msg.message_id });
     } catch {
-      await this.services.safeSend(chatId, threadId, "⚠️ 权限投票发送失败，请在 OpenCode 中处理。");
+      await this.services.safeSend(chatId, threadId, t("permission.failed"));
     }
   }
 
@@ -81,10 +82,10 @@ export class PermissionController {
       const requests = await opencode.listPermissions(sessionID);
       if (requests.some(r => r.id === requestID && (!r.sessionID || r.sessionID === sessionID))) {
         await opencode.replyPermission(sessionID, requestID, decision);
-        result = decision === "once" ? "✅ 已允许本次操作" : "🚫 已拒绝权限申请";
-      } else result = "权限申请已处理或失效。";
+        result = decision === "once" ? t("permission.allowed") : t("permission.rejected");
+      } else result = t("permission.expired");
     } catch {
-      result = "⚠️ 无法确认审批结果，请在 OpenCode 中检查。";
+      result = t("permission.unknown");
     }
     await this.close(sessionID, requestID);
     await safeSend(chatId, threadId, result);

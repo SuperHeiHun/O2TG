@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { createHash } from "node:crypto";
 import { isChatAllowed, isUserAllowed } from "./config.ts";
 import { TELEGRAM_POLL_QUESTION_LIMIT, truncateText } from "./format.ts";
@@ -29,7 +30,7 @@ export class ModelController {
   withModel(text: string, model?: ModelRef): string {
     if (!model) return text;
     const name = this.modelName(model)?.trim() || model.id;
-    const line = `🧠 模型：${name} · 提供商：${model.providerID}`;
+    const line = t("model.label", name, model.providerID);
     const split = text.indexOf("\n");
     return split < 0 ? `${text}\n${line}` : `${text.slice(0, split)}\n${line}${text.slice(split)}`;
   }
@@ -58,10 +59,10 @@ export class ModelController {
     };
     // Short stable keys keep callback_data below 64 bytes even with long model IDs.
     const key = (...parts: string[]) => createHash("sha256").update(JSON.stringify([sessionID, ...parts])).digest("base64url").slice(0, 20);
-    const refresh = [[{ text: "🔄 刷新提供商", callback_data: "ml:list:0" }]];
+    const refresh = [[{ text: t("model.refresh"), callback_data: "ml:list:0" }]];
     try {
       const models = (await this.services.opencode.listModels()).filter((model) => model.enabled !== false);
-      if (!models.length) return await render("ℹ️ 当前没有可用模型。", refresh);
+      if (!models.length) return await render(t("model.none"), refresh);
       const groups = new Map<string, ModelInfo[]>();
       for (const model of models) {
         if (!groups.has(model.providerID)) groups.set(model.providerID, []);
@@ -72,12 +73,12 @@ export class ModelController {
       const [, kind, token, pageArg] = action.split(":");
       const selected = kind === "pick" ? models.find(m => key(m.providerID, m.id) === token) : undefined;
       const provider = selected?.providerID ?? (kind === "group" ? providers.find(p => key(p) === token) : undefined);
-      if (kind !== "list" && !provider) return await render("模型列表已变化，请刷新。", refresh);
+      if (kind !== "list" && !provider) return await render(t("model.changed"), refresh);
       const items = provider ? groups.get(provider)! : [];
       let notice = "";
       if (selected) {
         const ok = await this.applyModelSwitch(owner, chatId, threadId, selected, { via: "menu", userId, name: selected.name });
-        notice = ok ? "✅ 已切换模型\n" : "⚠️ 切换失败，请重试\n";
+        notice = ok ? t("model.success") : t("model.retry");
       }
       const buttons = provider ? items.map(m => ({
         text: `${owner.model?.providerID === provider && owner.model.id === m.id ? "✅ " : ""}${truncateText(m.name || m.id, 60)}`,
@@ -92,22 +93,22 @@ export class ModelController {
       const rows = buttons.slice(page * size, (page + 1) * size).map(b => [b]);
       const prefix = provider ? `ml:group:${key(provider)}` : "ml:list";
       const nav = [];
-      if (page > 0) nav.push({ text: "‹ 上一页", callback_data: `${prefix}:${page - 1}` });
-      if (page + 1 < pages) nav.push({ text: "下一页 ›", callback_data: `${prefix}:${page + 1}` });
+      if (page > 0) nav.push({ text: t("model.previous"), callback_data: `${prefix}:${page - 1}` });
+      if (page + 1 < pages) nav.push({ text: t("model.next"), callback_data: `${prefix}:${page + 1}` });
       if (nav.length) rows.push(nav);
-      if (provider) rows.push([{ text: "↩ 返回提供商", callback_data: `ml:list:${Math.floor(providers.indexOf(provider) / size)}` }]);
-      const title = provider ? `${provider} · 点击切换模型` : "请选择提供商";
-      const current = owner.model ? `\n当前：${this.modelLabel(owner.model)}` : "";
+      if (provider) rows.push([{ text: t("model.back"), callback_data: `ml:list:${Math.floor(providers.indexOf(provider) / size)}` }]);
+      const title = provider ? t("model.choose", provider) : t("model.provider");
+      const current = owner.model ? t("model.current", this.modelLabel(owner.model)) : "";
       await render(`${notice}🧠 ${title} (${page + 1}/${pages})${current}`, rows);
     } catch (error) {
-      await render(`⚠️ 获取模型列表失败：${truncateText(describeError(error), 300)}`, refresh);
+      await render(t("model.listFailed", truncateText(describeError(error), 300)), refresh);
     }
   }
 
   private async sendModelPoll(owner: SessionRecord, chatId: number, threadId: number): Promise<void> {
     const recent = this.services.store.getRecentModels().slice(0, RECENT_MODEL_POLL_COUNT);
     if (recent.length === 0) {
-      await this.services.safeSend(chatId, threadId, "ℹ️ 还没有最近使用的模型。\n用法：/M <模型名或 ID> 直接切换模型。");
+      await this.services.safeSend(chatId, threadId, t("model.noRecent"));
       return;
     }
     if (recent.length < 2) {
@@ -115,7 +116,7 @@ export class ModelController {
       await this.services.safeSend(
         chatId,
         threadId,
-        `ℹ️ 最近只使用过 1 个模型：${formatModelLabel(only, only.name)}\n先使用其他模型，或发送 /M <模型名或 ID> 直接切换。`,
+        t("model.oneRecent", formatModelLabel(only, only.name)),
       );
       return;
     }
@@ -123,8 +124,8 @@ export class ModelController {
     await this.closeModelPollsForRoot(owner.sessionID);
 
     const optionLabels = recent.map((model) => formatModelOptionText(model, model.name));
-    const currentText = owner.model ? `（当前: ${this.modelLabel(owner.model)}）` : "";
-    const question = truncateText(`🧠 选择要切换的模型${currentText}`, TELEGRAM_POLL_QUESTION_LIMIT);
+    const currentText = owner.model ? t("model.currentHint", this.modelLabel(owner.model)) : "";
+    const question = truncateText(t("model.poll", currentText), TELEGRAM_POLL_QUESTION_LIMIT);
     let message: TgMessage;
     try {
       message = await this.services.telegram.sendPoll({
@@ -137,7 +138,7 @@ export class ModelController {
       });
     } catch (error) {
       this.services.logger.warn("model_poll.send_failed", { sessionID: owner.sessionID, error: describeError(error) });
-      await this.services.safeSend(chatId, threadId, `⚠️ 发送模型投票失败：${truncateText(describeError(error), 300)}`);
+      await this.services.safeSend(chatId, threadId, t("model.pollFailed", truncateText(describeError(error), 300)));
       return;
     }
     const pollId = message?.poll?.id;
@@ -181,7 +182,7 @@ export class ModelController {
     await this.closeModelPoll(record);
     const target = this.services.store.getSession(record.sessionID) ?? this.services.store.getTopicOwner(record.sessionID);
     if (!target) {
-      await this.services.safeSend(record.chatId, record.threadId, "⚠️ 会话已不存在，无法切换模型。");
+      await this.services.safeSend(record.chatId, record.threadId, t("model.missing"));
       return true;
     }
     const owner = this.services.store.getTopicOwner(target.sessionID) ?? target;
@@ -205,7 +206,7 @@ export class ModelController {
         model: modelKey(ref),
         error: describeError(error),
       });
-      if (context.via !== "menu") await this.services.safeSend(chatId, threadId, `⚠️ 切换模型失败：${truncateText(describeError(error), 300)}`);
+      if (context.via !== "menu") await this.services.safeSend(chatId, threadId, t("model.failed", truncateText(describeError(error), 300)));
       return false;
     }
     const name = context.name?.trim() || this.modelName(ref);
@@ -223,7 +224,7 @@ export class ModelController {
     } catch (error) {
       this.services.logger.warn("model.recent_save_failed", { sessionID: owner.sessionID, error: describeError(error) });
     }
-    if (context.via !== "menu") await this.services.safeSend(chatId, threadId, `✅ 已切换模型：${formatModelLabel(ref, name)}`);
+    if (context.via !== "menu") await this.services.safeSend(chatId, threadId, t("model.switched", formatModelLabel(ref, name)));
     this.services.logger.info("model.switched", {
       sessionID: owner.sessionID,
       model: modelKey(ref),
@@ -239,7 +240,7 @@ export class ModelController {
       models = await this.services.opencode.listModels();
     } catch (error) {
       this.services.logger.warn("model.list_failed", { error: describeError(error) });
-      await this.services.safeSend(chatId, threadId, `⚠️ 获取模型列表失败：${truncateText(describeError(error), 300)}`);
+      await this.services.safeSend(chatId, threadId, t("model.listFailed", truncateText(describeError(error), 300)));
       return;
     }
     const { exact, partial } = matchModels(models, query);
@@ -248,17 +249,17 @@ export class ModelController {
       await this.services.safeSend(
         chatId,
         threadId,
-        `❓ 未找到匹配的模型：${truncateText(query, 120)}\n发送 /M 查看最近使用的模型。`,
+        t("model.notFound", truncateText(query, 120)),
       );
       return;
     }
     if (candidates.length > 1) {
-      const lines = ["❓ 匹配到多个模型，请发送更精确的名称："];
+      const lines = [t("model.matches")];
       for (const model of candidates.slice(0, MODEL_AMBIGUOUS_LIST_LIMIT)) {
         lines.push(`• ${formatModelLabel(toModelRef(model), model.name)}`);
       }
       if (candidates.length > MODEL_AMBIGUOUS_LIST_LIMIT) {
-        lines.push(`… 以及另外 ${candidates.length - MODEL_AMBIGUOUS_LIST_LIMIT} 个`);
+        lines.push(t("model.more", candidates.length - MODEL_AMBIGUOUS_LIST_LIMIT));
       }
       await this.services.safeSend(chatId, threadId, truncateText(lines.join("\n"), 3500));
       return;

@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { buildTopicName, shortSessionID } from "./format.ts";
 import { FormController } from "./forms.ts";
 import { parseModelRef, sameModel } from "./models.ts";
@@ -89,7 +90,7 @@ export class SessionController {
       const isFork = isForkMarker(info.fork) || isForkMarker(asRecord(info.metadata).fork);
       if (isFork) {
         record = await this.createTopicRecord(sessionID, "fork", meta);
-        if (parent) await this.services.safeSend(parent.chatId, parent.threadId, `🍴 会话已分叉到新话题：${record.topicName ?? record.title}`);
+        if (parent) await this.services.safeSend(parent.chatId, parent.threadId, t("topic.forked", record.topicName ?? record.title));
       } else if (parent) {
         record = await this.createChildRecord(sessionID, parent, meta);
       } else {
@@ -179,11 +180,11 @@ export class SessionController {
     await this.services.store.saveSession(record);
 
     const lines = [
-      kind === "fork" ? "🍴 已为分叉会话创建话题" : "🆕 已为 OpenCode 会话创建话题",
-      meta.title || `会话 ${shortSessionID(sessionID)}`,
+      kind === "fork" ? t("topic.fork") : t("topic.created"),
+      meta.title || t("topic.session", shortSessionID(sessionID)),
     ];
-    if (meta.directory) lines.push(`目录: ${meta.directory}`);
-    if (meta.agent) lines.push(`代理: ${meta.agent}`);
+    if (meta.directory) lines.push(t("common.directory", meta.directory));
+    if (meta.agent) lines.push(t("common.agent", meta.agent));
     await this.services.safeSend(record.chatId, record.threadId, lines.join("\n"));
     this.services.logger.info("topic.created", { sessionID, kind, threadId: record.threadId, name });
     return record;
@@ -284,7 +285,7 @@ export class SessionController {
     const isFork = isForkMarker(info?.fork) || isForkMarker(metadata.fork);
     if (isFork) {
       const record = await this.createTopicRecord(sessionID, "fork", fullMeta);
-      if (parent) await this.services.safeSend(parent.chatId, parent.threadId, `🍴 会话已分叉到新话题：${record.topicName ?? record.title}`);
+      if (parent) await this.services.safeSend(parent.chatId, parent.threadId, t("topic.forked", record.topicName ?? record.title));
     } else if (parent) {
       await this.createChildRecord(sessionID, parent, fullMeta);
     } else {
@@ -309,7 +310,7 @@ export class SessionController {
       directory: info?.location?.directory ?? existing?.directory ?? asString(event.location?.directory),
       model: info?.model ?? existing?.model,
     });
-    if (parent) await this.services.safeSend(parent.chatId, parent.threadId, `🍴 会话已分叉到新话题：${record.topicName ?? record.title}`);
+    if (parent) await this.services.safeSend(parent.chatId, parent.threadId, t("topic.forked", record.topicName ?? record.title));
     await this.flushBuffered(sessionID);
   }
 

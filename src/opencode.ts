@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -210,11 +211,11 @@ export class OpenCodeFormsClient {
         "CONNECT",
         "/",
         0,
-        `无法读取 OpenCode 服务地址或密码（服务文件: ${this.serviceFile}）。请确认 OpenCode V2 正在运行，或配置 opencodeUrl/opencodePassword（也可用环境变量 OPENCODE_URL/OPENCODE_PASSWORD）。`,
+        t("api.service", this.serviceFile),
       );
     }
     if (!/^https?:\/\//i.test(url)) {
-      throw new OpenCodeHttpError("CONNECT", "/", 0, `OpenCode 服务地址无效: ${url}`);
+      throw new OpenCodeHttpError("CONNECT", "/", 0, t("api.url", url));
     }
     const connection: ResolvedConnection = { url, password, fromFile: !(explicitUrl && explicitPassword) };
     this.cached = connection;
@@ -263,7 +264,7 @@ export class OpenCodeFormsClient {
           method,
           pathname,
           0,
-          `无法连接 OpenCode 服务 (${connection.url}): ${describeError(error)}`,
+          t("api.connection", connection.url, describeError(error)),
         );
         if (attempt === 0 && connection.fromFile) {
           this.cached = undefined;
@@ -275,7 +276,7 @@ export class OpenCodeFormsClient {
       if ((response.status === 401 || response.status === 403) && attempt === 0 && connection.fromFile) {
         // The service may have restarted with a new password; re-read service.json once.
         this.cached = undefined;
-        lastError = new OpenCodeHttpError(method, pathname, response.status, `OpenCode 服务认证失败 (${response.status})`);
+        lastError = new OpenCodeHttpError(method, pathname, response.status, t("api.auth", response.status));
         continue;
       }
 
@@ -283,7 +284,7 @@ export class OpenCodeFormsClient {
       try {
         text = await response.text();
       } catch (error) {
-        lastError = new OpenCodeHttpError(method, pathname, 0, `读取 OpenCode 响应失败: ${describeError(error)}`);
+        lastError = new OpenCodeHttpError(method, pathname, 0, t("api.read", describeError(error)));
         break;
       }
 
@@ -309,7 +310,7 @@ export class OpenCodeFormsClient {
           method,
           pathname,
           response.status,
-          `OpenCode ${method} ${pathname} 失败 (${response.status}): ${detail || "未知错误"}`,
+          t("api.failure", method, pathname, response.status, detail || t("common.unknownError")),
         );
         break;
       }
@@ -318,7 +319,7 @@ export class OpenCodeFormsClient {
     }
 
     if (lastError instanceof Error) throw lastError;
-    throw new OpenCodeHttpError(method, pathname, 0, `OpenCode ${method} ${pathname} 请求失败`);
+    throw new OpenCodeHttpError(method, pathname, 0, t("api.request", method, pathname));
   }
 
   async listActiveSessionIDs(): Promise<string[]> {

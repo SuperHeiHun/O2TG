@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { parse } from "smol-toml";
 import type { BotConfig } from "./types.ts";
 import { isLogLevel } from "./logger.ts";
+import { defaultLanguage, t, withLanguage, type Language } from "./i18n.ts";
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -26,12 +27,12 @@ function firstDefined(raw: RawOptions, keys: string[]): unknown {
 function parseInteger(value: unknown, name: string, opts: { min?: number; max?: number; fallback?: number } = {}): number {
   if (value === undefined || value === null || value === "") {
     if (opts.fallback !== undefined) return opts.fallback;
-    throw new ConfigError(`${name} 必须是整数`);
+    throw new ConfigError(t("config.integer", name));
   }
   const n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : Number.NaN;
-  if (!Number.isFinite(n) || !Number.isInteger(n)) throw new ConfigError(`${name} 必须是整数`);
-  if (opts.min !== undefined && n < opts.min) throw new ConfigError(`${name} 不能小于 ${opts.min}`);
-  if (opts.max !== undefined && n > opts.max) throw new ConfigError(`${name} 不能大于 ${opts.max}`);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) throw new ConfigError(t("config.integer", name));
+  if (opts.min !== undefined && n < opts.min) throw new ConfigError(t("config.min", name, opts.min));
+  if (opts.max !== undefined && n > opts.max) throw new ConfigError(t("config.max", name, opts.max));
   return n;
 }
 
@@ -62,7 +63,7 @@ function readSecret(
     if (value.startsWith("env:")) {
       const name = value.slice(4).trim();
       const fromEnv = env[name];
-      if (!fromEnv) throw new ConfigError(`环境变量 ${name} 未设置或为空`);
+      if (!fromEnv) throw new ConfigError(t("config.env", name));
       return fromEnv.trim();
     }
     if (value.startsWith("file:")) {
@@ -70,14 +71,14 @@ function readSecret(
       try {
         return readFileSync(file, "utf8").trim();
       } catch {
-        throw new ConfigError(`无法读取密钥文件 ${file}`);
+        throw new ConfigError(t("config.secret", file));
       }
     }
     const braced = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value);
     if (braced) {
       const name = braced[1]!;
       const fromEnv = env[name];
-      if (!fromEnv) throw new ConfigError(`环境变量 ${name} 未设置或为空`);
+      if (!fromEnv) throw new ConfigError(t("config.env", name));
       return fromEnv.trim();
     }
     return value;
@@ -88,7 +89,7 @@ function readSecret(
     try {
       return readFileSync(filePath.trim(), "utf8").trim();
     } catch {
-      throw new ConfigError(`无法读取密钥文件 ${filePath.trim()}`);
+      throw new ConfigError(t("config.secret", filePath.trim()));
     }
   }
 
@@ -109,13 +110,13 @@ export function loadOptions(legacy: unknown, file: string | URL = new URL("../O2
     source = readFileSync(file, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return asRecord(legacy);
-    throw new ConfigError("无法读取 O2TG.toml");
+    throw new ConfigError(t("config.read"));
   }
   try {
     return parse(source.replace(/^\uFEFF/, ""));
   } catch {
     // A parser diagnostic may include the original token line.
-    throw new ConfigError("O2TG.toml 格式错误，请检查 TOML 语法");
+    throw new ConfigError(t("config.syntax"));
   }
 }
 
@@ -129,9 +130,13 @@ export function readConfig(
 ): BotConfig {
   void now;
   const raw = asRecord(options);
+  const language = raw.language === "en-US" ? "en-US" : defaultLanguage;
+  return withLanguage(language, () => parseConfig(raw, env, language));
+}
 
+function parseConfig(raw: Record<string, unknown>, env: Record<string, string | undefined>, language: Language): BotConfig {
   const enabled = raw.enabled !== false;
-  if (!enabled) throw new ConfigError("插件已通过 options.enabled=false 禁用");
+  if (!enabled) throw new ConfigError(t("config.disabled"));
 
   const botToken = readSecret(
     raw,
@@ -141,24 +146,20 @@ export function readConfig(
     ["botTokenFile", "tokenFile"],
   );
   if (!botToken) {
-    throw new ConfigError(
-      "缺少 Telegram Bot Token：请设置 options.botToken、options.botTokenEnv（默认 TELEGRAM_BOT_TOKEN）或环境变量 TELEGRAM_BOT_TOKEN",
-    );
+    throw new ConfigError(t("config.token"));
   }
-  if (/\s/.test(botToken)) throw new ConfigError("Telegram Bot Token 不能包含空白字符");
+  if (/\s/.test(botToken)) throw new ConfigError(t("config.whitespace"));
 
   const chatIdRaw = firstDefined(raw, ["chatId", "chatID", "chat_id", "telegramChatId"]);
   const chatId = parseInteger(chatIdRaw, "chatId");
-  if (chatId === 0) throw new ConfigError("chatId 不能为 0");
+  if (chatId === 0) throw new ConfigError(t("config.chat"));
 
   const allowAllUsers = parseBoolean(firstDefined(raw, ["allowAllUsers", "allowAll"]), false);
   const allowedUserIds = new Set(
     parseIdList(firstDefined(raw, ["allowedUserIds", "allowedUsers", "whitelistUserIds", "userIds"])),
   );
   if (!allowAllUsers && allowedUserIds.size === 0) {
-    throw new ConfigError(
-      "白名单为空：必须配置 allowedUserIds（至少一个 Telegram 用户 ID），或显式设置 allowAllUsers: true。为防止未授权访问，插件默认拒绝所有用户。",
-    );
+    throw new ConfigError(t("config.users"));
   }
 
   const allowedChatIds = new Set(
@@ -168,7 +169,7 @@ export function readConfig(
 
   const apiBaseUrlRaw = firstDefined(raw, ["apiBaseUrl", "telegramApiBaseUrl"]);
   const apiBaseUrl = typeof apiBaseUrlRaw === "string" && apiBaseUrlRaw.trim() ? apiBaseUrlRaw.trim().replace(/\/+$/, "") : "https://api.telegram.org";
-  if (!/^https?:\/\//i.test(apiBaseUrl)) throw new ConfigError("apiBaseUrl 必须是 http(s) URL");
+  if (!/^https?:\/\//i.test(apiBaseUrl)) throw new ConfigError(t("config.url"));
 
   const pollTimeoutSec = parseInteger(firstDefined(raw, ["pollTimeoutSec", "pollingTimeout"]), "pollTimeoutSec", {
     min: 0,
@@ -177,7 +178,7 @@ export function readConfig(
   });
 
   const retryPromptRaw = firstDefined(raw, ["retryPrompt", "retryText"]);
-  const retryPrompt = typeof retryPromptRaw === "string" && retryPromptRaw.trim() ? retryPromptRaw.trim() : "继续";
+  const retryPrompt = typeof retryPromptRaw === "string" && retryPromptRaw.trim() ? retryPromptRaw.trim() : t("retry.prompt");
 
   const multiSelectSubmitDelayMs = parseInteger(
     firstDefined(raw, ["multiSelectSubmitDelayMs", "multiSelectDelayMs"]),
@@ -215,6 +216,7 @@ export function readConfig(
   const richMessages = parseBoolean(firstDefined(raw, ["richMessages", "richMessage"]), true);
 
   return {
+    language,
     enabled,
     botToken,
     chatId,

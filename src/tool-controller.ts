@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import {
   extractEditPaths,
   extractReadPaths,
@@ -171,7 +172,7 @@ export class ToolController {
     } else if (tool.name && isNetworkToolName(tool.name)) {
       const input = tool.input ?? tool.parsedInput ?? {};
       const target = asString(input.url) ?? asString(input.href) ?? asString(input.query) ?? asString(input.q) ?? asString(input.prompt);
-      const lines = [`🌐 网络工具开始 · ${tool.name}`];
+      const lines = [t("web.start", tool.name)];
       if (target) lines.push(truncateText(target, 1000));
       const owner = this.services.store.getTopicOwner(sessionID) ?? record;
       await this.services.safeSend(owner.chatId, owner.threadId, lines.join("\n"), { silent: this.services.settings().silentToolNotifications });
@@ -207,8 +208,8 @@ export class ToolController {
     }
     if (isNetworkToolName(name)) {
       const output = truncateText(toolOutputText(data.content), 1400);
-      const lines = [`🌐 网络工具完成 · ${name}`];
-      if (output) lines.push(`结果:\n${output}`);
+      const lines = [t("web.done", name)];
+      if (output) lines.push(t("web.result", output));
       const owner = this.services.store.getTopicOwner(sessionID) ?? record;
       await this.services.safeSend(owner.chatId, owner.threadId, lines.join("\n"), { silent: this.services.settings().silentToolNotifications });
       return;
@@ -250,7 +251,7 @@ export class ToolController {
     const input = tool?.input ?? tool?.parsedInput;
     const paths = isReadToolName(name) ? extractReadPaths(input) : extractEditPaths(name, input, asRecord(data.metadata));
     const label = labelFor(record);
-    const message = asString(error.message) ?? "未知错误";
+    const message = asString(error.message) ?? t("common.unknownError");
     if (this.services.config.shellNotifications && /^(?:shell|bash|powershell|cmd)$/i.test(name)) {
       const shell: ShellInfo = { id, command: asString(input?.command) ?? asString(input?.cmd) ?? "", status: "exited", exit: 1 };
       const text = formatShellEnded(shell, { output: message }, label);
@@ -259,9 +260,9 @@ export class ToolController {
       return;
     }
     if (isNetworkToolName(name)) {
-      const message = asString(error.message) ?? "网络工具调用失败";
+      const message = asString(error.message) ?? t("web.error");
       const owner = this.services.store.getTopicOwner(sessionID) ?? record;
-      await this.services.safeSend(owner.chatId, owner.threadId, `⚠️ 网络工具失败 · ${name}\n${truncateText(message, 1000)}`, { silent: this.services.settings().silentToolNotifications });
+      await this.services.safeSend(owner.chatId, owner.threadId, t("web.failed", name, truncateText(message, 1000)), { silent: this.services.settings().silentToolNotifications });
       return;
     }
     if (!isReadToolName(name) && !isEditToolName(name)) return;

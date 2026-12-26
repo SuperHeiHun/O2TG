@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { truncateText } from "./format.ts";
 import type { Logger } from "./logger.ts";
 import { describeError } from "./telegram.ts";
@@ -31,7 +32,7 @@ export class MessageSender {
     text = text.replace(/\r\n/g, "\n");
     const entities: TgMessageEntity[] = [];
     const command = truncateText(shell.command?.trim() ?? "", 1200).replace(/\r\n/g, "\n");
-    const commandMarker = "\n命令: ";
+    const commandMarker = "\n" + t("shell.command", "");
     const commandIndex = command ? text.indexOf(commandMarker + command) : -1;
     let end = 0;
     if (commandIndex >= 0) {
@@ -39,7 +40,7 @@ export class MessageSender {
       end = start + command.length;
       entities.push({ type: "pre", offset: start, length: command.length });
     }
-    const outputMarker = "\n输出:\n";
+    const outputMarker = "\n" + t("shell.output", "", "");
     const outputIndex = text.indexOf(outputMarker, end);
     if (outputIndex >= 0) {
       const start = outputIndex + outputMarker.length;

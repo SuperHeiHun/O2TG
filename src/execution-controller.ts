@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { parseModelRef } from "./models.ts";
 import {
   createExecutionStats,
@@ -196,7 +197,7 @@ export class ExecutionController {
       round.stats.firstTokenMs = elapsed;
       round.stats.firstTokenUpperBound = ended;
       const model = round.model ?? this.services.store.getSession(id)?.model;
-      await this.services.safeSend(owner.chatId, owner.threadId, this.services.withModel(`⚡ 首字响应：${ended ? "≤ " : ""}${formatDuration(elapsed)}`, model));
+      await this.services.safeSend(owner.chatId, owner.threadId, this.services.withModel(t("stats.firstToken", ended ? "≤ " : "", formatDuration(elapsed)), model));
     }
   }
 
@@ -294,17 +295,17 @@ export class ExecutionController {
     const duration = startedAt !== undefined && endedAt >= startedAt ? ` · ${formatDuration(endedAt - startedAt)}` : "";
     const tokens = asRecord(data.tokens);
     const tokenCount = asNumber(tokens.output);
-    const lines = [`🗜️ 会话压缩完成${duration}`];
-    if (tokenCount !== undefined && tokenCount > 0) lines.push(`压缩输出: ${tokenCount} tokens`);
+    const lines = [t("compact.done", duration)];
+    if (tokenCount !== undefined && tokenCount > 0) lines.push(t("compact.output", tokenCount));
     const reasoning = asNumber(tokens.reasoning);
-    if (reasoning !== undefined) lines.push(`💭 推理：${reasoning} tokens`);
+    if (reasoning !== undefined) lines.push(t("stats.reasoning", reasoning));
     const text = asString(data.text)?.trim();
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
     if (text && this.services.config.richMessages) {
-      const markdown = `${lines.join("\n")}\n\n**摘要:**\n\n${text}`;
+      const markdown = t("compact.markdown", lines.join("\n"), text);
       return this.services.safeSendRich(owner.chatId, owner.threadId, markdown);
     }
-    if (text) lines.push(`摘要:\n${truncateText(text, 1800)}`);
+    if (text) lines.push(t("compact.summary", truncateText(text, 1800)));
     await this.services.safeSend(owner.chatId, owner.threadId, lines.join("\n"));
   }
 
@@ -315,9 +316,9 @@ export class ExecutionController {
     this.compactionStartedAt.delete(sessionID);
     const record = await this.services.recordForEvent(sessionID, event);
     if (!record) return;
-    const message = asString(asRecord(data.error).message) ?? "未知错误";
+    const message = asString(asRecord(data.error).message) ?? t("common.unknownError");
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
-    await this.services.safeSend(owner.chatId, owner.threadId, `⚠️ 会话压缩失败：${truncateText(message, 500)}`);
+    await this.services.safeSend(owner.chatId, owner.threadId, t("compact.failed", truncateText(message, 500)));
   }
 
   async handleExecutionFailed(event: OpenCodeEvent): Promise<void> {

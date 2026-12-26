@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { isChatAllowed, isUserAllowed } from "./config.ts";
 import { TELEGRAM_POLL_QUESTION_LIMIT, truncateText } from "./format.ts";
 import { describeError } from "./telegram.ts";
@@ -30,14 +31,14 @@ export class RetryController {
   ): Promise<void> {
     await this.closeRetryPollsForRoot(owner.sessionID);
     const detail = [error.type, error.message].filter((part): part is string => typeof part === "string" && part.length > 0).join(": ");
-    const question = truncateText(`❌ 执行失败，是否重试？${detail ? `\n${detail}` : ""}`, TELEGRAM_POLL_QUESTION_LIMIT);
+    const question = truncateText(t("retry.question", detail ? `\n${detail}` : ""), TELEGRAM_POLL_QUESTION_LIMIT);
     let message: TgMessage;
     try {
       message = await this.services.telegram.sendPoll({
         chatId: owner.chatId,
         threadId: owner.threadId,
         question,
-        options: [{ text: "重试" }, { text: "不重试" }],
+        options: [{ text: t("retry.yes") }, { text: t("retry.no") }],
         allowsMultipleAnswers: false,
         isAnonymous: false,
       });
@@ -126,7 +127,7 @@ export class RetryController {
 
     if (choice === RETRY_OPTION_DECLINE) {
       await this.closeRetryPoll(record);
-      await this.services.safeSend(record.chatId, record.threadId, "👌 已选择不重试。");
+      await this.services.safeSend(record.chatId, record.threadId, t("retry.skipped"));
       this.services.logger.info("retry_poll.declined", { pollId, userId });
       return true;
     }
@@ -136,7 +137,7 @@ export class RetryController {
     await this.closeRetryPoll(record);
     const target = this.services.store.getSession(record.targetSessionID);
     if (!target) {
-      await this.services.safeSend(record.chatId, record.threadId, "⚠️ 会话已不存在，无法重试。");
+      await this.services.safeSend(record.chatId, record.threadId, t("retry.missing"));
       return true;
     }
     const owner = this.services.store.getTopicOwner(target.sessionID) ?? target;
@@ -144,14 +145,14 @@ export class RetryController {
     const tree = target.sessionID === ownerID ? this.services.sessionTreeIDs(ownerID) : [target.sessionID];
     this.services.logger.info("retry_poll.accepted", { pollId, userId, targetSessionID: target.sessionID, ownerSessionID: ownerID });
 
-    await this.services.cancelPendingForms(tree, "用户选择重试，已取消表单");
+    await this.services.cancelPendingForms(tree, t("retry.cancelForm"));
     await this.services.rejectPendingPermissions(tree);
     try {
       await this.services.opencode.interrupt(target.sessionID);
     } catch (error) {
       this.services.logger.debug("retry.interrupt_failed", { sessionID: target.sessionID, error: describeError(error) });
     }
-    await this.services.safeSend(record.chatId, record.threadId, "🔁 正在重试…");
+    await this.services.safeSend(record.chatId, record.threadId, t("retry.running"));
     try {
       const submittedAt = this.services.now();
       await this.services.opencode.prompt({
@@ -171,7 +172,7 @@ export class RetryController {
       await this.services.beginPrompt(target.sessionID, submittedAt);
     } catch (error) {
       this.services.logger.warn("retry.prompt_failed", { sessionID: target.sessionID, error: describeError(error) });
-      await this.services.safeSend(record.chatId, record.threadId, `⚠️ 重试失败：${truncateText(describeError(error), 300)}`);
+      await this.services.safeSend(record.chatId, record.threadId, t("retry.failed", truncateText(describeError(error), 300)));
     }
     return true;
   }

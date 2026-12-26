@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import type { Logger } from "./logger.ts";
 import { describeError } from "./telegram.ts";
 import type { StorageLike } from "./types.ts";
@@ -39,7 +40,7 @@ export class SettingsController {
       } catch (error) {
         this.services.globalSettings[toggle] = !this.services.globalSettings[toggle];
         this.services.logger.warn("settings.save_failed", { error: describeError(error) });
-        await this.services.safeSend(chatId, threadId, "⚠️ 设置保存失败，请稍后重试。");
+        await this.services.safeSend(chatId, threadId, t("settings.failed"));
         return;
       }
     }
@@ -47,17 +48,17 @@ export class SettingsController {
     const silentShell = this.services.globalSettings.silentShellNotifications;
     const tps = this.services.globalSettings.showTps;
     const text = [
-      "⚙️ Bot 全局设置（仅影响之后的消息）",
-      `工具调用消息静默通知：${silent ? "开" : "关"}`,
-      `Shell 消息静默通知：${silentShell ? "开" : "关"}`,
-      `执行总结显示 TPS：${tps ? "开" : "关"}`,
+      t("settings.title"),
+      t("settings.tools", silent ? t("settings.on") : t("settings.off")),
+      t("settings.shell", silentShell ? t("settings.on") : t("settings.off")),
+      t("settings.tps", tps ? t("settings.on") : t("settings.off")),
     ].join("\n");
     await this.services.safeSend(chatId, threadId, text, {
       replyMarkup: {
         inline_keyboard: [
-          [{ text: `工具消息静默：${silent ? "开" : "关"}`, callback_data: "settings:silentToolNotifications" }],
-          [{ text: `Shell 消息静默：${silentShell ? "开" : "关"}`, callback_data: "settings:silentShellNotifications" }],
-          [{ text: `TPS 显示：${tps ? "开" : "关"}`, callback_data: "settings:showTps" }],
+          [{ text: t("settings.toolsButton", silent ? t("settings.on") : t("settings.off")), callback_data: "settings:silentToolNotifications" }],
+          [{ text: t("settings.shellButton", silentShell ? t("settings.on") : t("settings.off")), callback_data: "settings:silentShellNotifications" }],
+          [{ text: t("settings.tpsButton", tps ? t("settings.on") : t("settings.off")), callback_data: "settings:showTps" }],
         ],
       },
     });

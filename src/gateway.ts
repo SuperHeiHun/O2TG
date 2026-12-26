@@ -1,3 +1,4 @@
+import { defaultLanguage, withLanguage, type Language } from "./i18n.ts";
 import { SessionCleanup } from "./session-cleanup.ts";
 import { PermissionController } from "./permission-controller.ts";
 import { FormController } from "./forms.ts";
@@ -36,6 +37,7 @@ export interface GatewayOptions {
  * through one queue so state mutations never interleave.
  */
 export class Gateway {
+  private readonly language: Language;
   private readonly logger: Logger;
   private readonly store: BotStore;
   private readonly forms: FormController;
@@ -51,6 +53,7 @@ export class Gateway {
   constructor(options: GatewayOptions) {
     const { config, telegram, opencode, logger, storage, now = Date.now } = options;
     this.logger = logger;
+    this.language = config.language ?? defaultLanguage;
     const globalSettings: GlobalBotSettings = { silentToolNotifications: false, silentShellNotifications: true, showTps: true };
     const sender = new MessageSender({ telegram, logger, globalSettings });
     const safeSend = sender.safeSend.bind(sender);
@@ -116,7 +119,7 @@ export class Gateway {
   async init(): Promise<void> {
     await this.store.load();
     await this.settings.load();
-    await this.updates.registerCommands();
+    await withLanguage(this.language, () => this.updates.registerCommands());
     this.logger.info("gateway.ready", { sessions: this.store.listSessions().length });
   }
 
@@ -145,7 +148,7 @@ export class Gateway {
     const run = this.queue.then(async () => {
       if (this.closed) return;
       try {
-        await task();
+        await withLanguage(this.language, task);
       } catch (error) {
         this.logger.error("gateway.task.failed", { error: describeError(error) });
       }
@@ -182,6 +185,6 @@ export class Gateway {
   }
 
   buildStatusText(record: SessionRecord, chatId: number, threadId: number): string {
-    return this.updates.buildStatusText(record, chatId, threadId);
+    return withLanguage(this.language, () => this.updates.buildStatusText(record, chatId, threadId));
   }
 }

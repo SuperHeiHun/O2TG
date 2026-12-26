@@ -57,6 +57,33 @@ async function setup(
 
 type Ctx = Awaited<ReturnType<typeof setup>>;
 
+test("Chinese and English gateways isolate menus, status, polls and shell entities", async () => {
+  const [en, zh] = await Promise.all([setup({ config: { language: "en-US" } }), setup()]);
+  assert.equal(en.telegram.commandSets[0]!.find(c => c.command === "new")?.description, "Create a session in a workspace");
+  const sessionID = "ses_i18n";
+  const title = "测试 {1} $&";
+  await Promise.all([en, zh].map(async ctx => {
+    const { threadId } = await createRoot(ctx, sessionID, { title });
+    await ctx.gateway.handleUpdate(messageUpdate(1, "/status", { threadId }));
+  }));
+  assert.match(zh.telegram.lastText()!.text, /会话状态/);
+  assert.ok(en.telegram.lastText()!.text.includes(`Session: ${title} · ${sessionID}`));
+  assert.match(en.telegram.lastText()!.text, /Context: Not reported yet/);
+  await en.gateway.handleUpdate(messageUpdate(2, "/settings", { threadId: 1 }));
+  assert.deepEqual(en.telegram.lastText()!.replyMarkup?.inline_keyboard[0]?.[0], {
+    text: "Silent tools: Off", callback_data: "settings:silentToolNotifications",
+  });
+  await en.gateway.handleEvent(ev("permission.asked", { sessionID, id: "p1", action: "read", resources: ["中文.txt"] }));
+  assert.deepEqual(en.telegram.polls[0]?.options, ["Allow once", "Reject"]);
+  assert.match(en.telegram.polls[0]!.question, /中文\.txt/);
+  await en.gateway.handleEvent(ev("session.shell.ended", {
+    sessionID, shell: { id: "sh", command: "echo 中文", status: "exited", exit: 0 }, output: { output: "中文 🔧 {0}" },
+  }));
+  const sent = en.telegram.lastText()!;
+  assert.match(sent.text, /Shell finished/);
+  assert.deepEqual(sent.entities?.map(e => sent.text.slice(e.offset, e.offset + e.length)), ["echo 中文", "中文 🔧 {0}"]);
+});
+
 test("/new prompts in General, validates the directory and maps the created session only once", async () => {
   const ctx = await setup();
   const dirs: string[] = [];

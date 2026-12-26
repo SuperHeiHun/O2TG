@@ -8,6 +8,8 @@
 
 ## 功能特性
 
+- **中英双语 / Language**：在 `O2TG.toml` 顶层设置 `language = "zh-CN"`（默认）或 `language = "en-US"`，然后在 OpenCode 执行 `/reload`。To use English, set `language = "en-US"` and run `/reload` in OpenCode. 机器人菜单、通知和投票使用同一语言，用户输入、模型回复、表单原文及工具输出保持原样。两份 JSON 语言包位于 `src/locales/`，构建后随 `dist/locales/` 分发。
+
 - **文件活动**：编辑文件、修改目录、读取文件在同一条消息中分别折叠，重复读写标记次数。
 - **图片输入**：发送照片或原图文件，用配文指定分析任务。
 - **结算速度**：API TPS 按已完成模型步骤的总输出除以累计请求秒数计算（含首字等待）；平均 TPS 按整轮秒数计算。步骤计时不完整时省略 API TPS 和时间拆分。推理 tokens 单独列出。
@@ -134,7 +136,8 @@ Token 不一定要明文写在配置里，以下方式任选其一。解析顺�
 | `botToken` | string | — | Bot Token；支持 `env:变量名`、`file:路径`、`${变量名}`；别名 `token`、`telegramBotToken` |
 | `botTokenEnv` | string | `TELEGRAM_BOT_TOKEN` | 从该环境变量读取 Token；别名 `tokenEnv` |
 | `botTokenFile` | string | — | 从文件读取 Token；别名 `tokenFile` |
-| `retryPrompt` | string | `继续` | 重试投票选择「重试」后发给 OpenCode 的文本；别名 `retryText` |
+| `language` | string | `zh-CN` | 仅支持 `zh-CN`（简体中文）和 `en-US`（英文），其他值回退到中文 |
+| `retryPrompt` | string | `继续` / `Continue` | 重试时发给 OpenCode 的文本；显式配置优先，别名 `retryText` |
 | `pollTimeoutSec` | integer 0–50 | `30` | Telegram `getUpdates` 长轮询超时秒数；别名 `pollingTimeout` |
 | `multiSelectSubmitDelayMs` | integer 0–120000 | `3500` | 多选投票最后一次点选后等待多久自动提交（毫秒）；别名 `multiSelectDelayMs` |
 | `toolFlushDelayMs` | integer 0–120000 | `1200` | 工具活动批量的合并延迟（毫秒）；别名 `toolBatchDelayMs` |

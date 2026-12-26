@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { isPluginEnabled, loadOptions, readConfig } from "./config.ts";
 import { Gateway } from "./gateway.ts";
+import { defaultLanguage } from "./i18n.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import { CtxOpenCodePort, OpenCodeFormsClient, type PluginCtxLike } from "./opencode.ts";
 import { defaultSleep, describeError, isAbortError, TelegramClient, TelegramPoller } from "./telegram.ts";
@@ -13,7 +14,7 @@ import type { BotConfig, OpenCodeEvent, StorageLike } from "./types.ts";
 
 const SINGLETON_KEY = Symbol.for("opencode-telegram-bot.singleton");
 const DEFAULT_LOG_FILE = path.join(os.tmpdir(), "opencode-telegram-bot.log");
-const SOURCE_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
+const SOURCE_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".json"]);
 
 /**
  * Content fingerprint of the compiled plugin directory. OpenCode hot-reloads
@@ -126,7 +127,11 @@ function createRuntime(ctx: HostContext, config: BotConfig, logger: Logger): Run
     logger,
     pollTimeoutSec: config.pollTimeoutSec,
   });
-  return { buildId: BUILD_ID, refs: 0, contexts: new Map(), gateway, telegram, poller };
+  return { buildId: runtimeId(config), refs: 0, contexts: new Map(), gateway, telegram, poller };
+}
+
+function runtimeId(config: BotConfig): string {
+  return `${BUILD_ID}:${config.language ?? defaultLanguage}`;
 }
 
 async function runEventLoop(gateway: Gateway, ctx: HostContext, logger: Logger, signal: AbortSignal): Promise<void> {
@@ -206,13 +211,13 @@ let creating: Promise<Runtime> | undefined;
 async function acquireRuntime(ctx: HostContext, config: BotConfig, logger: Logger): Promise<Runtime> {
   const slot = singletonSlot();
   const existing = slot[SINGLETON_KEY];
-  if (existing && existing.buildId === BUILD_ID) return existing;
+  if (existing && existing.buildId === runtimeId(config)) return existing;
   if (!creating) {
     creating = (async () => {
       const runtime = createRuntime(ctx, config, logger);
       await runtime.gateway.init();
       const current = slot[SINGLETON_KEY];
-      if (current && current !== runtime && current.buildId === BUILD_ID) {
+      if (current && current !== runtime && current.buildId === runtime.buildId) {
         // Another module instance of the same build finished creating first.
         void stopRuntime(runtime);
         return current;
@@ -226,7 +231,7 @@ async function acquireRuntime(ctx: HostContext, config: BotConfig, logger: Logge
         logger.info("plugin.runtime.replaced", {
           previousRefs: current.refs,
           previousBuildId: current.buildId,
-          buildId: BUILD_ID,
+          buildId: runtime.buildId,
         });
         void stopRuntime(current);
       }

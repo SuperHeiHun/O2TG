@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { chunkText, chunkTextByBytes } from "./format.ts";
 import type { Logger } from "./logger.ts";
 import type { SendPollParams, SendTextOptions, TelegramPort, TgInlineKeyboardMarkup, TgMessage, TgPoll, TgUpdate, TgUser } from "./types.ts";
@@ -48,7 +49,7 @@ export function isAbortError(error: unknown): boolean {
   return name === "AbortError" || name === "TimeoutError";
 }
 
-function abortError(message = "操作已取消"): Error {
+function abortError(message = t("telegram.aborted")): Error {
   const error = new Error(message);
   error.name = "AbortError";
   return error;
@@ -148,7 +149,7 @@ export class TelegramClient implements TelegramPort {
 
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (options.signal?.aborted) {
-        throw new TelegramApiError({ kind: "aborted", method, message: `${method} 已取消` });
+        throw new TelegramApiError({ kind: "aborted", method, message: t("telegram.cancelled", method) });
       }
 
       const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -164,13 +165,13 @@ export class TelegramClient implements TelegramPort {
         });
       } catch (error) {
         if (options.signal?.aborted) {
-          throw new TelegramApiError({ kind: "aborted", method, message: `${method} 已取消` });
+          throw new TelegramApiError({ kind: "aborted", method, message: t("telegram.cancelled", method) });
         }
         const timedOut = timeoutSignal.aborted || isAbortError(error);
         lastError = new TelegramApiError({
           kind: timedOut ? "timeout" : "network",
           method,
-          message: this.sanitize(`${method} 请求失败: ${describeError(error)}`),
+          message: this.sanitize(t("telegram.failed", method, describeError(error))),
           transient: true,
         });
         if (attempt < retries) {
@@ -179,7 +180,7 @@ export class TelegramClient implements TelegramPort {
           try {
             await this.sleep(delay, options.signal);
           } catch {
-            throw new TelegramApiError({ kind: "aborted", method, message: `${method} 已取消` });
+            throw new TelegramApiError({ kind: "aborted", method, message: t("telegram.cancelled", method) });
           }
           continue;
         }
@@ -193,7 +194,7 @@ export class TelegramClient implements TelegramPort {
         lastError = new TelegramApiError({
           kind: "network",
           method,
-          message: this.sanitize(`${method} 读取响应失败: ${describeError(error)}`),
+          message: this.sanitize(t("telegram.read", method, describeError(error))),
           status: response.status,
           transient: true,
         });
@@ -201,7 +202,7 @@ export class TelegramClient implements TelegramPort {
           try {
             await this.sleep(Math.min(8_000, 500 * 2 ** attempt), options.signal);
           } catch {
-            throw new TelegramApiError({ kind: "aborted", method, message: `${method} 已取消` });
+            throw new TelegramApiError({ kind: "aborted", method, message: t("telegram.cancelled", method) });
           }
           continue;
         }
@@ -232,7 +233,7 @@ export class TelegramClient implements TelegramPort {
         description,
         ...(retryAfter !== undefined ? { retryAfter } : {}),
         transient,
-        message: this.sanitize(`${method} 失败 (${errorCode}): ${description || "未知错误"}`),
+        message: this.sanitize(t("telegram.response", method, errorCode, description || t("common.unknownError"))),
       });
 
       if (transient && attempt < retries) {
@@ -241,7 +242,7 @@ export class TelegramClient implements TelegramPort {
         try {
           await this.sleep(delay, options.signal);
         } catch {
-          throw new TelegramApiError({ kind: "aborted", method, message: `${method} 已取消` });
+          throw new TelegramApiError({ kind: "aborted", method, message: t("telegram.cancelled", method) });
         }
         continue;
       }
@@ -250,7 +251,7 @@ export class TelegramClient implements TelegramPort {
 
     throw (
       lastError ??
-      new TelegramApiError({ kind: "network", method, message: `${method} 请求失败`, transient: true })
+      new TelegramApiError({ kind: "network", method, message: t("telegram.request", method), transient: true })
     );
   }
 
@@ -414,7 +415,7 @@ export class TelegramClient implements TelegramPort {
       throw new TelegramApiError({
         kind: "api",
         method: "createForumTopic",
-        message: "createForumTopic 未返回 message_thread_id",
+        message: t("telegram.noTopic"),
       });
     }
     return { message_thread_id: result.message_thread_id };
