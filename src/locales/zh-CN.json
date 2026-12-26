@@ -194,6 +194,7 @@
   "retry.failed": "⚠️ 重试失败：{0}",
   "topic.forked": "🍴 会话已分叉到新话题：{0}",
   "topic.fork": "🍴 已为分叉会话创建话题",
+  "topic.recreated": "♻️ 原话题已不存在，已为正在运行的 OpenCode 会话重建话题。可在这里继续对话。",
   "topic.created": "🆕 已为 OpenCode 会话创建话题",
   "topic.session": "会话 {0}",
   "common.agent": "代理: {0}",

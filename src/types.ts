@@ -304,7 +304,7 @@ export interface TelegramPort {
   sendText(chatId: number, threadId: number, text: string, options?: SendTextOptions): Promise<TgMessage[]>;
   /** Render Markdown via `sendRichMessage`; falls back to plain text when unsupported. */
   sendRichMarkdown(chatId: number, threadId: number, markdown: string, options?: SendTextOptions): Promise<TgMessage[]>;
-  createForumTopic(chatId: number, name: string): Promise<{ message_thread_id: number }>;
+  createForumTopic(chatId: number, name: string, options?: { retries?: number }): Promise<{ message_thread_id: number }>;
   editForumTopic(chatId: number, threadId: number, name: string): Promise<void>;
   sendPoll(params: SendPollParams): Promise<TgMessage>;
   stopPoll(chatId: number, messageId: number): Promise<void>;

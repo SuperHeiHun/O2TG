@@ -350,6 +350,18 @@ export class BotStore {
     return fallback;
   }
 
+  async moveTopic(owner: SessionRecord, threadId: number, updatedAt: number): Promise<void> {
+    const records = [owner, ...this.findChildren(owner.sessionID).filter(r => r.chatId === owner.chatId && r.threadId === owner.threadId)];
+    // Keep references held by the current event in sync before any further sends.
+    for (const record of records) Object.assign(record, { threadId, updatedAt });
+    this.rebuildThreadOwners();
+    const persist = (record: SessionRecord) => this.storage.set(SESSION_PREFIX + record.sessionID, clone(record) as unknown as StoredJson);
+    const results = await Promise.allSettled(records.map(persist));
+    for (const [i, result] of results.entries()) {
+      if (result.status === "rejected") await persist(records[i]!);
+    }
+  }
+
   async saveSession(record: SessionRecord): Promise<void> {
     const previous = this.sessions.get(record.sessionID);
     const copy = clone(record);

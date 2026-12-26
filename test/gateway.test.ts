@@ -223,6 +223,73 @@ function readTool(sessionID: string, messageID: string, id: string, path: string
 // Topics and session records
 // ---------------------------------------------------------------------------
 
+function missingTopic(method = "sendMessage", description = "Bad Request: message thread not found") {
+  return new TelegramApiError({ kind: "api", method, status: 400, errorCode: 400, description, message: description });
+}
+
+test("one missing topic moves the running child and root, retries Markdown and survives restart", async () => {
+  const storage = new MemoryStorage();
+  const ctx = await setup({ storage, opencode: { active: ["child"] } });
+  const old = await createRoot(ctx, "root", { title: "Keep title", directory: "D:/repo", agent: "plan" });
+  await createChild(ctx, "root", "child", { agent: "explore" });
+  const rich = ctx.telegram.sendRichMarkdown.bind(ctx.telegram);
+  ctx.telegram.sendRichMarkdown = async (chat, thread, ...args) => {
+    if (thread === old.threadId) throw missingTopic("sendRichMessage");
+    return rich(chat, thread, ...args);
+  };
+  await Promise.all(["child", "root"].map(sessionID => ctx.gateway.handleEvent(ev("session.text.ended", { sessionID, text: sessionID }))));
+  assert.equal(ctx.telegram.topics.length, 2);
+  const next = ctx.telegram.topics[1]!;
+  assert.equal(next.name, old.name);
+  assert.deepEqual(ctx.telegram.richTexts.map(x => x.threadId), [next.threadId, next.threadId]);
+  assert.match(ctx.telegram.richTexts[0]!.markdown, /child/);
+  await ctx.gateway.shutdown();
+  const restored = await setup({ storage });
+  await restored.gateway.handleEvent(ev("session.text.ended", { sessionID: "child", text: "after restart" }));
+  assert.equal(restored.telegram.lastText()!.threadId, next.threadId);
+  await restored.gateway.handleUpdate(messageUpdate(1, "old", { threadId: old.threadId }));
+  await restored.gateway.handleUpdate(messageUpdate(2, "continue", { threadId: next.threadId }));
+  assert.deepEqual(restored.opencode.prompts.map(p => p.sessionID), ["root"]);
+  assert.equal(restored.telegram.topics.length, 0);
+});
+
+test("deleted topic recovery retries permission polls in the new topic and validates replies", async () => {
+  const ctx = await setup({ opencode: { active: ["root"] } });
+  const old = await createRoot(ctx, "root");
+  const poll = ctx.telegram.sendPoll.bind(ctx.telegram);
+  ctx.telegram.sendPoll = async params => {
+    if (params.threadId === old.threadId) throw missingTopic("sendPoll");
+    return poll(params);
+  };
+  const request = { sessionID: "root", id: "p1", action: "read" };
+  ctx.opencode.permissions.set("root", [request]);
+  await ctx.gateway.handleEvent(ev("permission.asked", request));
+  assert.equal(ctx.telegram.polls[0]!.threadId, ctx.telegram.topics[1]!.threadId);
+  await ctx.gateway.handleUpdate(pollAnswerUpdate(1, ctx.telegram.polls[0]!.pollId, [0]));
+  assert.deepEqual(ctx.opencode.permissionReplies, [{ sessionID: "root", requestID: "p1", decision: "once" }]);
+});
+
+test("recovery requires a missing thread and active owner, and throttles repeated failures", async () => {
+  let now = 1000;
+  const ctx = await setup({ now: () => now, config: { richMessages: false } });
+  await createRoot(ctx, "root");
+  let failure: Error = missingTopic();
+  ctx.telegram.sendText = async () => { throw failure; };
+  const send = () => ctx.gateway.handleEvent(ev("session.text.ended", { sessionID: "root", text: "test" }));
+  ctx.opencode.active = ["unrelated"];
+  await send();
+  ctx.opencode.active = ["root"];
+  for (failure of [new Error("timeout"), missingTopic("sendMessage", "Bad Request: TOPIC_CLOSED"), missingTopic("sendMessage", "not enough rights")]) await send();
+  assert.equal(ctx.telegram.topics.length, 1);
+  failure = missingTopic();
+  await send();
+  await send();
+  assert.equal(ctx.telegram.topics.length, 2);
+  now += 61000;
+  await send();
+  assert.equal(ctx.telegram.topics.length, 3);
+});
+
 test("session.created creates a topic with intro text and ignores duplicates", async () => {
   const ctx = await setup();
   await ctx.gateway.handleEvent(

@@ -63,6 +63,7 @@ interface ActiveForm {
   fallbackTextFields: Set<string>;
   polls: Map<string, ActivePoll>;
   awaitingTextKey?: string;
+  sendingPrompt?: boolean;
   settling: boolean;
   settled: boolean;
   blocked: boolean;
@@ -493,6 +494,25 @@ export class FormController {
 
   // -- activation / reconcile ----------------------------------------------
 
+  moveTopic(rootID: string, chatId: number, oldThread: number, newThread: number): void {
+    for (const active of this.formsForThread(chatId, oldThread)) {
+      if (active.rootSessionID !== rootID) continue;
+      active.threadId = newThread;
+      if (!active.presented || active.settling) continue;
+      if (!active.sendingPrompt) active.awaitingTextKey = undefined;
+      const stale = [...active.polls.values()];
+      for (const poll of stale) {
+        this.clearTimer(poll.timer);
+        active.polls.delete(poll.record.fieldKey);
+      }
+      // Finish the in-flight send before presenting any previously lost prompts.
+      void this.enqueue(async () => {
+        for (const poll of stale) await this.safeDeletePoll(poll.record.pollId);
+        if (!active.settled && !active.settling && active.threadId === newThread) await this.reconcile(active);
+      });
+    }
+  }
+
   async activate(form: FormInfo, route: FormRoute, options: { hydrated?: boolean } = {}): Promise<void> {
     if (this.activeForms.has(form.id)) return;
     const shouldPresent = !this.formsForThread(route.chatId, route.threadId).some((active) => active.presented);
@@ -536,7 +556,7 @@ export class FormController {
       for (const record of existingPolls) {
         hadPriorState = true;
         const field = form.fields.find((candidate) => candidate.key === record.fieldKey);
-        if (!field) {
+        if (!field || record.chatId !== route.chatId || record.threadId !== route.threadId) {
           await this.safeDeletePoll(record.pollId);
           await this.safeStopPoll(record.chatId, record.messageId);
           continue;
@@ -681,7 +701,12 @@ export class FormController {
       if (plan.kind === "text") {
         if (active.awaitingTextKey !== firstPending.key) {
           active.awaitingTextKey = firstPending.key;
-          await this.safeSend(active.chatId, active.threadId, this.buildTextPrompt(firstPending, plan));
+          active.sendingPrompt = true;
+          try {
+            await this.safeSend(active.chatId, active.threadId, this.buildTextPrompt(firstPending, plan));
+          } finally {
+            active.sendingPrompt = false;
+          }
         }
       } else {
         active.awaitingTextKey = undefined;

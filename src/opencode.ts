@@ -327,7 +327,7 @@ export class OpenCodeFormsClient {
     const data = body?.data;
     if (!data || typeof data !== "object") return [];
     return Object.entries(data)
-      .filter(([, value]) => !value || value.type === undefined || value.type === "running")
+      .filter(([, value]) => value?.type === "running")
       .map(([sessionID]) => sessionID)
       .sort();
   }

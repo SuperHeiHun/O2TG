@@ -16,6 +16,7 @@ import { SettingsController } from "./settings-controller.ts";
 import { SteeringController } from "./steering-controller.ts";
 import { UpdateRouter } from "./update-router.ts";
 import { EventRouter } from "./event-router.ts";
+import { withTopicRecovery } from "./topic-recovery.ts";
 
 export interface GatewayOptions {
   config: BotConfig;
@@ -50,14 +51,27 @@ export class Gateway {
   private readonly execution: ExecutionController;
 
   constructor(options: GatewayOptions) {
-    const { config, telegram, opencode, logger, storage, now = Date.now } = options;
+    const { config, opencode, logger, storage, now = Date.now } = options;
     this.logger = logger;
+    this.store = new BotStore(storage);
+    const telegram = withTopicRecovery({
+      config, opencode, logger, now, store: this.store, telegram: options.telegram,
+      moved: (rootID, chatId, oldThread, newThread) => {
+        this.forms.moveTopic(rootID, chatId, oldThread, newThread);
+        const pending = permissions.detachTopic(chatId, oldThread);
+        if (pending.size) void this.enqueue(async () => {
+          for (const id of pending) {
+            const record = this.store.getSession(id);
+            if (record) await permissions.sync(record);
+          }
+        });
+      },
+    });
     const globalSettings: GlobalBotSettings = { tools: {}, silentToolNotifications: false, silentShellNotifications: true, showTps: true };
     const sender = new MessageSender({ telegram, logger, globalSettings });
     const safeSend = sender.safeSend.bind(sender);
     this.settings = new SettingsController({ storage, globalSettings, logger, safeSend, telegram, language: config.language });
     this.botUsername = options.botUsername ? options.botUsername.replace(/^@/, "").toLowerCase() : undefined;
-    this.store = new BotStore(options.storage);
     this.forms = new FormController({
       config,
       port: opencode,

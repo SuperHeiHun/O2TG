@@ -149,7 +149,7 @@ export class ModelController {
     await this.services.store.saveModelPoll({
       pollId,
       chatId,
-      threadId,
+      threadId: message.message_thread_id ?? owner.threadId,
       messageId: message.message_id,
       rootSessionID: owner.sessionID,
       sessionID: owner.sessionID,

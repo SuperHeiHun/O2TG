@@ -194,6 +194,7 @@
   "retry.failed": "⚠️ Retry failed: {0}",
   "topic.forked": "🍴 Session forked to a new topic: {0}",
   "topic.fork": "🍴 Created a topic for the forked session",
+  "topic.recreated": "♻️ The previous topic was deleted. Continue the running OpenCode session here.",
   "topic.created": "🆕 Created a topic for the OpenCode session",
   "topic.session": "Session {0}",
   "common.agent": "Agent: {0}",

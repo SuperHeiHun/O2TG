@@ -20,6 +20,16 @@ export class PermissionController {
     this.services = services;
   }
 
+  detachTopic(chatId: number, oldThread: number): Set<string> {
+    const sessions = new Set<string>();
+    for (const [id, item] of this.pending) {
+      if (item.chatId !== chatId || item.threadId !== oldThread) continue;
+      this.pending.delete(id);
+      sessions.add(item.sessionID);
+    }
+    return sessions;
+  }
+
   async ask(record: SessionRecord, request: PermissionRequest): Promise<void> {
     const { sessionID, chatId, threadId } = record;
     if (!isChatAllowed(this.services.config, chatId) || (request.sessionID && request.sessionID !== sessionID)) return;
@@ -38,7 +48,7 @@ export class PermissionController {
         options: [{ text: t("permission.once") }, { text: t("permission.reject") }], isAnonymous: false, allowsMultipleAnswers: false,
       });
       if (!msg.poll?.id) throw new Error("Missing poll ID");
-      this.pending.set(msg.poll.id, { chatId, threadId, sessionID, requestID: request.id, messageId: msg.message_id });
+      this.pending.set(msg.poll.id, { chatId, threadId: msg.message_thread_id ?? record.threadId, sessionID, requestID: request.id, messageId: msg.message_id });
     } catch {
       await this.services.safeSend(chatId, threadId, t("permission.failed"));
     }

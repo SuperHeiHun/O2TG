@@ -43,6 +43,11 @@ export class TelegramApiError extends Error {
   }
 }
 
+export function isMissingTopicError(error: unknown): boolean {
+  return error instanceof TelegramApiError && error.kind === "api" && (error.errorCode ?? error.status) === 400 &&
+    /(?:^|:\s*)(?:message thread not found|message_thread_not_found|topic_deleted|topic_id_invalid|topic not found)$/i.test((error.description ?? error.message).trim());
+}
+
 export function isAbortError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const name = (error as { name?: unknown }).name;
@@ -386,7 +391,7 @@ export class TelegramClient implements TelegramPort {
         });
         sent.push(message);
       } catch (error) {
-        if (!(error instanceof TelegramApiError) || error.transient || error.kind !== "api") throw error;
+        if (!(error instanceof TelegramApiError) || error.transient || error.kind !== "api" || isMissingTopicError(error)) throw error;
         const code = error.errorCode ?? error.status;
         const description = error.description ?? "";
         const unsupported = code === 404 || /method.*not\s*found|unknown method|not supported|unsupported/i.test(description);
@@ -406,11 +411,11 @@ export class TelegramClient implements TelegramPort {
     return sent;
   }
 
-  async createForumTopic(chatId: number, name: string): Promise<{ message_thread_id: number }> {
+  async createForumTopic(chatId: number, name: string, options?: { retries?: number }): Promise<{ message_thread_id: number }> {
     const result = await this.call<{ message_thread_id?: unknown }>("createForumTopic", {
       chat_id: chatId,
       name,
-    });
+    }, options);
     if (!result || typeof result.message_thread_id !== "number") {
       throw new TelegramApiError({
         kind: "api",
