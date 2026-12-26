@@ -92,7 +92,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void
 }
 
 test("plugin default export has the expected id and setup function", () => {
-  assert.equal(plugin.id, "telegram-bot");
+  assert.equal(plugin.id, "O2TG");
   assert.equal(typeof plugin.setup, "function");
 });
 

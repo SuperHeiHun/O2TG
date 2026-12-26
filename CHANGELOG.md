@@ -2,9 +2,10 @@
 
 ## v1.0.0
 
-适配 OpenCode V2 2.2.1。下载 `opencode-telegram-bot-1.0.0.zip`，解压后按 README 配置 Telegram 机器人和用户白名单。升级已有安装时请保留自己的 `O2TG.toml`。
+适配 OpenCode V2 2.6.7，插件 ID 为 `O2TG`。下载 `opencode-telegram-bot-1.0.0.zip`，解压后按 README 配置 Telegram 机器人和用户白名单。升级已有安装时请保留自己的 `O2TG.toml`。
 
-- 机器人界面支持简体中文与英文两份 JSON 语言包，使用 `O2TG.toml` 的 `language` 设置切换。
+- 在会话话题使用 `/agentmode` 或 `/am` 选择主 Agent，支持 `/am plan` 直接切换。
+- 使用 `/settings` 即时切换简体中文与英文，所有设置按钮均编辑原菜单消息。`O2TG.toml` 的 `language` 提供默认语言。
 - 在 General 或会话话题中使用 `/new` 指定工作区目录，创建独立会话和对应话题。
 - 每个根会话对应一个 Telegram 话题，支持双向文字消息、Markdown 回复和图片输入。
 - 用 `/modellist` 按提供商选择模型，用 `/stop` 停止执行，用 `/edit` 回退上一条提示。

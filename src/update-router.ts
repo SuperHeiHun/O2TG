@@ -1,4 +1,5 @@
-import { t } from "./i18n.ts";
+import { agentMenu } from "./agent-controller.ts";
+import { t, withLanguage } from "./i18n.ts";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { SessionController } from "./session-controller.ts";
@@ -30,6 +31,7 @@ function helpText(): string {
     t("help.status"),
     t("help.compact"),
     t("help.models"),
+    t("help.agent"),
     t("help.stop"),
     t("help.model"),
     t("help.edit"),
@@ -75,6 +77,8 @@ export class UpdateRouter {
         { command: "settings", description: t("cmd.settings") },
         { command: "compact", description: t("cmd.compact") },
         { command: "modellist", description: t("cmd.modellist") },
+        { command: "agentmode", description: t("cmd.agent") },
+        { command: "am", description: t("cmd.agent") },
         { command: "model", description: t("cmd.model") },
         { command: "stop", description: t("cmd.stop") },
         { command: "edit", description: t("cmd.edit") },
@@ -183,7 +187,7 @@ export class UpdateRouter {
       await send(t("new.cancelled"));
       return true;
     }
-    if (!match && /^\/(stop|status|help|start|edit|compact|model|modellist|m|done|skip)(?:@\w+)?(?:\s|$)/i.test(text)) return false;
+    if (!match && /^\/(stop|status|help|start|edit|compact|model|modellist|m|agentmode|am|done|skip)(?:@\w+)?(?:\s|$)/i.test(text)) return false;
     if (!match && now >= this.awaitingDirectory.get(key)!) {
       this.awaitingDirectory.delete(key);
       await send(t("new.timeout"));
@@ -247,6 +251,10 @@ export class UpdateRouter {
           await this.services.safeSend(chatId, threadId, t("compact.requestFailed", truncateText(describeError(error), 300)));
         }
         return true;
+      case "agentmode":
+      case "am":
+        await agentMenu(this.services, owner, args);
+        return true;
       case "modellist":
         await this.services.models.handleModelList(owner);
         return true;
@@ -297,15 +305,20 @@ export class UpdateRouter {
   }
 
   private async handleCallbackQuery(query: TgCallbackQuery): Promise<void> {
+    let notice: string | undefined;
+    let refreshCommands = false;
     try {
       const message = query.message;
       const chatId = message?.chat?.id;
       const threadId = message?.message_thread_id ?? (message?.is_topic_message || message?.chat?.is_forum ? GENERAL_TOPIC_THREAD_ID : undefined);
       const userId = query.from?.id;
-      if (query.data?.startsWith("ml:") && message && typeof chatId === "number" && threadId &&
+      if ((query.data?.startsWith("ml:") || query.data?.startsWith("am:")) && message && typeof chatId === "number" && threadId &&
           threadId !== GENERAL_TOPIC_THREAD_ID && !query.from?.is_bot && isChatAllowed(this.services.config, chatId) && isUserAllowed(this.services.config, userId)) {
         const record = this.services.store.getByThread(chatId, threadId);
-        if (record) await this.services.models.handleModelList(this.services.store.getTopicOwner(record.sessionID) ?? record, query.data, message.message_id, userId);
+        if (!record) return;
+        const owner = this.services.store.getTopicOwner(record.sessionID) ?? record;
+        if (query.data.startsWith("am:")) await agentMenu(this.services, owner, query.data, message.message_id);
+        else await this.services.models.handleModelList(owner, query.data, message.message_id, userId);
         return;
       }
       const key = query.data?.startsWith("settings:") ? query.data.slice("settings:".length) : undefined;
@@ -314,16 +327,20 @@ export class UpdateRouter {
         threadId === GENERAL_TOPIC_THREAD_ID &&
         isChatAllowed(this.services.config, chatId) &&
         isUserAllowed(this.services.config, userId) &&
-        (key === "silentToolNotifications" || key === "silentShellNotifications" || key === "showTps")
+        message && !query.from?.is_bot &&
+        (key === "silentToolNotifications" || key === "silentShellNotifications" || key === "showTps" || key === "zh-CN" || key === "en-US")
       ) {
-        await this.services.settings.handleSettings(chatId, threadId, key);
+        const previous = this.services.settings.language;
+        notice = await this.services.settings.change(chatId, message.message_id, key);
+        refreshCommands = previous !== this.services.settings.language;
       }
     } finally {
       try {
-        await this.services.telegram.answerCallbackQuery(query.id);
+        await this.services.telegram.answerCallbackQuery(query.id, notice);
       } catch (error) {
         this.services.logger.debug("telegram.callback.answer_failed", { error: describeError(error) });
       }
+      if (refreshCommands) await withLanguage(this.services.settings.language, () => this.registerCommands());
     }
   }
 

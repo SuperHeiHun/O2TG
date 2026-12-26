@@ -167,6 +167,8 @@ export interface PromptInput {
  * `CtxOpenCodePort` (plugin ctx + the forms HTTP endpoint); tests inject a fake.
  */
 export interface OpenCodePort {
+  listAgents?(directory?: string): Promise<{ id: string; name: string }[]>;
+  switchAgent?(sessionID: string, agent: string): Promise<void>;
   createSession?(directory: string): Promise<{ id: string; title?: string }>;
   getSession(sessionID: string): Promise<SessionInfo | undefined>;
   listActiveSessionIDs(): Promise<string[]>;
@@ -297,7 +299,7 @@ export interface TelegramPort {
   getMe(): Promise<TgUser>;
   /** Register the bot command menu shown in Telegram clients. */
   setMyCommands(commands: ReadonlyArray<TgBotCommand>): Promise<void>;
-  answerCallbackQuery(callbackQueryId: string): Promise<void>;
+  answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void>;
   editMessageText(chatId: number, messageId: number, text: string, markup: TgInlineKeyboardMarkup): Promise<void>;
   sendText(chatId: number, threadId: number, text: string, options?: SendTextOptions): Promise<TgMessage[]>;
   /** Render Markdown via `sendRichMessage`; falls back to plain text when unsupported. */
@@ -323,6 +325,7 @@ export interface BotConfig {
   apiBaseUrl: string;
   pollTimeoutSec: number;
   retryPrompt: string;
+  useDefaultRetryPrompt?: boolean;
   multiSelectSubmitDelayMs: number;
   toolFlushDelayMs: number;
   logLevel: LogLevel;

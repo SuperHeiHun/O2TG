@@ -25,6 +25,7 @@ function ev(type: string, data: Record<string, unknown> = {}, extra: Partial<Ope
 async function setup(
   options: {
     config?: Partial<BotConfig>;
+    storage?: MemoryStorage;
     opencode?: FakeOpenCodeOptions;
     telegram?: FakeTelegramOptions;
     log?: string[];
@@ -45,7 +46,7 @@ async function setup(
     config,
     telegram,
     opencode,
-    storage: new MemoryStorage(),
+    storage: options.storage ?? new MemoryStorage(),
     logger,
     botUsername: "testbot",
     sleep,
@@ -1145,6 +1146,36 @@ test("commands: /help, /start, /status, /stop, form commands, mentions and unkno
   assert.ok(ctx.telegram.lastText()!.text.includes("🚫 已取消表单：取消表单"));
 });
 
+test("/agentmode pages in place, guards selections and shares /am state with /status", async () => {
+  const ctx = await setup();
+  const root = await createRoot(ctx, "ses_agent");
+  const switches: string[] = [];
+  const agents = Array.from({ length: 11 }, (_, i) => ({ id: `a${i}`, name: `Agent ${i}` }));
+  Object.assign(ctx.opencode, {
+    listAgents: async () => agents,
+    switchAgent: async (session: string, agent: string) => switches.push(`${session}:${agent}`),
+  });
+  let seq = 30;
+  const send = (text: string) => ctx.gateway.handleUpdate(messageUpdate(++seq, text, { threadId: root.threadId }));
+  const click = (data: string, user = USER_ID) => ctx.gateway.handleUpdate({
+    update_id: ++seq, callback_query: { id: String(seq), data, from: { id: user, is_bot: false },
+      message: { message_id: 77, chat: { id: CHAT_ID }, message_thread_id: root.threadId } },
+  });
+  await send("/agentmode");
+  await click(ctx.telegram.lastText()!.replyMarkup!.inline_keyboard.at(-1)![0]!.callback_data!);
+  const pick = ctx.telegram.edits.at(-1)!.markup.inline_keyboard[0]![0]!.callback_data!;
+  await click(pick, USER_ID + 999);
+  await click("am:pick:expired");
+  assert.equal(switches.length, 0);
+  await click(pick);
+  assert.equal(ctx.telegram.edits.at(-1)!.messageId, 77);
+  await send("/am unknown");
+  await send("/am a2");
+  assert.deepEqual(switches, ["ses_agent:a10", "ses_agent:a2"]);
+  await send("/status");
+  assert.match(ctx.telegram.lastText()!.text, /a2/);
+});
+
 test("/compact summarizes and /modellist switches models in the original provider menu", async () => {
   const ctx = await setup({ opencode: { models: [
     { id: "gpt-5", providerID: "openai", name: "GPT 5", enabled: true },
@@ -1346,7 +1377,8 @@ test("general topic settings toggle global tool silence and TPS display", async 
   };
   await ctx.gateway.handleUpdate(generalCommand);
   assert.match(ctx.telegram.lastText()!.text, /工具调用消息静默通知：关/);
-  assert.equal(ctx.telegram.lastText()!.replyMarkup?.inline_keyboard.length, 3);
+  assert.equal(ctx.telegram.lastText()!.replyMarkup?.inline_keyboard.length, 4);
+  const sent = ctx.telegram.texts.length;
 
   await ctx.gateway.handleUpdate({
     update_id: 951,
@@ -1358,8 +1390,36 @@ test("general topic settings toggle global tool silence and TPS display", async 
     },
   });
   assert.deepEqual(ctx.telegram.answeredCallbacks, ["cb_silent"]);
-  assert.match(ctx.telegram.lastText()!.text, /工具调用消息静默通知：开/);
-  assert.match(ctx.telegram.lastText()!.text, /执行总结显示 TPS：开/);
+  assert.equal(ctx.telegram.texts.length, sent);
+  assert.equal(ctx.telegram.edits[0]?.messageId, 901);
+  assert.match(ctx.telegram.edits[0]!.text, /工具调用消息静默通知：开/);
+  assert.match(ctx.telegram.edits[0]!.text, /执行总结显示 TPS：开/);
+});
+
+test("settings edit one menu, refresh localized commands and persist the language across restarts", async () => {
+  const storage = new MemoryStorage();
+  const ctx = await setup({ storage });
+  const click = (key: string, userId = USER_ID) => ({ callback_query: {
+    id: key, from: { id: userId }, data: `settings:${key}`,
+    message: { message_id: 42, chat: { id: CHAT_ID, is_forum: true } },
+  }, update_id: 42 });
+  await ctx.gateway.handleUpdate(click("en-US", USER_ID + 999));
+  assert.equal(ctx.telegram.edits.length, 0);
+  await ctx.gateway.handleUpdate(click("en-US"));
+  await ctx.gateway.handleUpdate(click("showTps"));
+  await ctx.gateway.handleUpdate(click("silentShellNotifications"));
+  assert.equal(ctx.telegram.texts.length, 0);
+  assert.deepEqual(ctx.telegram.edits.map(e => e.messageId), [42, 42, 42]);
+  assert.match(ctx.telegram.edits[0]!.text, /Language: English/);
+  assert.equal(ctx.telegram.edits[0]!.markup.inline_keyboard[3]?.[1]?.text, "✓ English");
+  assert.equal(ctx.telegram.commandSets.length, 2);
+  await ctx.gateway.shutdown();
+  const restored = await setup({ storage });
+  assert.equal(restored.telegram.commandSets[0]?.find(c => c.command === "help")?.description, "Show help");
+  await restored.gateway.handleUpdate(messageUpdate(43, "/settings", { threadId: 1 }));
+  assert.match(restored.telegram.lastText()!.text, /Show TPS in summaries: Off/);
+  await restored.gateway.handleUpdate(click("zh-CN"));
+  assert.match(restored.telegram.edits[0]!.text, /语言：简体中文/);
 });
 
 test("shell output is sent as an expandable blockquote by default", async () => {

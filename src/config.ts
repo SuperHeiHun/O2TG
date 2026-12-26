@@ -226,6 +226,7 @@ function parseConfig(raw: Record<string, unknown>, env: Record<string, string | 
     apiBaseUrl,
     pollTimeoutSec,
     retryPrompt,
+    useDefaultRetryPrompt: typeof retryPromptRaw !== "string" || !retryPromptRaw.trim(),
     multiSelectSubmitDelayMs,
     toolFlushDelayMs,
     logLevel,

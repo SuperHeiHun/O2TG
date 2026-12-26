@@ -44,6 +44,30 @@ function basic(password: string): string {
   return `Basic ${Buffer.from(`opencode:${password}`, "utf8").toString("base64")}`;
 }
 
+test("workspace agents exclude hidden and subagent modes; switch prefers SDK with HTTP fallback", async () => {
+  const { client, requests } = makeFormsClient(() => Response.json({ data: [
+    { id: "build", mode: "primary" }, { id: "plan", name: "Plan", mode: "all" },
+    { id: "title", mode: "all", hidden: true }, { id: "explore", mode: "subagent" },
+  ] }), { url: "http://localhost:1234", password: "pw" });
+  const ctx: PluginCtxLike = { session: {
+    get: async input => ({ id: input.sessionID }), interrupt: async () => undefined, prompt: async () => undefined,
+  }, permission: { list: async () => [], reply: async () => undefined } };
+  const port = new CtxOpenCodePort(ctx, client);
+  assert.deepEqual(await port.listAgents("D:/my project"), [{ id: "build", name: "build" }, { id: "plan", name: "Plan" }]);
+  const url = new URL(requests[0]!.url);
+  assert.equal(url.pathname, "/api/agent");
+  assert.equal(url.searchParams.get("location[directory]"), "D:/my project");
+  await port.switchAgent("root", "plan");
+  assert.equal(requests[1]!.method, "POST");
+  assert.equal(new URL(requests[1]!.url).pathname, "/api/session/root/agent");
+  assert.deepEqual(requests[1]!.body, { agent: "plan" });
+  let call: unknown;
+  ctx.session.switchAgent = async input => { call = input; };
+  await port.switchAgent("root", "build");
+  assert.deepEqual(call, { sessionID: "root", agent: "build" });
+  assert.equal(requests.length, 2);
+});
+
 test("defaultServiceFile honours XDG_STATE_HOME", () => {
   const withXdg = defaultServiceFile({ XDG_STATE_HOME: "D:/state" } as NodeJS.ProcessEnv);
   assert.equal(withXdg, path.join("D:/state", "opencode", "service.json"));

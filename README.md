@@ -2,13 +2,13 @@
 
 把 OpenCode V2 的每个会话镜像到 Telegram 论坛超级群组（Forum Supergroup）的一个话题中，并允许白名单用户直接在话题里与 OpenCode 交互的 OpenCode V2 插件。
 
-- 适配版本：OpenCode V2 `2.2.1`（`@opencode/plugin` `2.2.1`）
-- 插件 ID：`telegram-bot`
+- 目标版本：OpenCode V2 `2.6.7`
+- 插件 ID：`O2TG`（原 `telegram-bot`）。OpenCode 2.6.7 按插件 ID 隔离存储。旧版用户请先备份并迁移话题映射、全局设置和轮询进度，再启用新版。仅复制 TOML 无法恢复绑定，直接升级可能创建重复话题。
 - 运行时依赖：仅 `@opencode/plugin`（由 OpenCode 宿主提供）；Telegram Bot API 通过 Node 内置 `fetch` 长轮询访问，不依赖任何 Bot 框架
 
 ## 功能特性
 
-- **中英双语 / Language**：在 `O2TG.toml` 顶层设置 `language = "zh-CN"`（默认）或 `language = "en-US"`，然后在 OpenCode 执行 `/reload`。To use English, set `language = "en-US"` and run `/reload` in OpenCode. 机器人菜单、通知和投票使用同一语言，用户输入、模型回复、表单原文及工具输出保持原样。两份 JSON 语言包位于 `src/locales/`，构建后随 `dist/locales/` 分发。
+- **中英双语 / Language**：在 General 话题发送 `/settings`，点击「简体中文」或「English」，立即切换全局语言并刷新命令菜单。To switch to English, send `/settings` in General and tap **English**. 语言选择保存在 OpenCode 中，优先于 `O2TG.toml` 的默认语言。用户输入、模型回复、表单原文及工具输出保持原样。两份 JSON 语言包位于 `src/locales/`，构建后随 `dist/locales/` 分发。
 
 - **文件活动**：编辑文件、修改目录、读取文件在同一条消息中分别折叠，重复读写标记次数。
 - **图片输入**：发送照片或原图文件，用配文指定分析任务。
@@ -17,7 +17,7 @@
 - **会话即话题**：新的根会话自动创建论坛话题；会话重命名同步话题名；分叉会话创建新话题并在原话题提示；子代理会话折叠到所属话题。
 - **对话镜像**：显示助手回复文本与用户在 OpenCode 客户端输入的提示，**不显示思考/推理过程**（`session.reasoning.*` 全部忽略）。助手文本（含子代理文本）默认通过 Telegram **Rich Messages**（`sendRichMessage`）渲染 Markdown。
 - **Shell 通知**：Shell 命令开始/结束时在所属话题通知；结束输出默认用 Telegram 可展开引用块折叠，子代理的 Shell 带子代理标签。
-- **全局设置 `/settings`**：在 General 话题打开设置菜单，可切换工具调用消息静默通知、Shell 消息静默通知和执行总结 TPS 显示；设置会持久化。
+- **全局设置 `/settings`**：在 General 话题调整语言、工具与 Shell 静默通知及 TPS 显示。所有按钮都更新原菜单消息，选择会持久化。
 - **模型切换 `/M`**：`/M` 不带参数时用投票列出最近使用的 5 个模型；`/M <模型名或 ID>` 直接按名称/ID 匹配切换；`/status` 显示当前模型。
 - **回退 `/edit`**：打断当前执行（含子代理）并把会话回退到上一条用户消息（与 OpenCode `/undo` 相同的 stage revert，恢复被修改的文件并给出原提示词）。
 - **停止 `/stop`**：打断根会话及全部子代理的当前执行，同时取消待回答表单并拒绝待处理权限请求。
@@ -33,7 +33,7 @@
 
 ## 环境要求
 
-- OpenCode V2 `2.2.1`（Desktop / CLI 均可），且本地 OpenCode 服务正在运行（用于表单与活跃会话同步，见下文）。
+- OpenCode V2 `2.6.7`（Desktop / CLI 均可），且本地 OpenCode 服务正在运行（用于表单与活跃会话同步，见下文）。
 - Node.js `>= 22.18` 或 `24`（仅构建与测试时需要；运行时由 OpenCode 加载 `dist/`）。
 - 一个由 [@BotFather](https://t.me/BotFather) 创建的 Telegram Bot。
 - 一个开启了 **Topics（话题）** 的论坛超级群组，且该 Bot 已被设为**管理员**并拥有**管理话题**权限。
@@ -156,7 +156,7 @@ Token 不一定要明文写在配置里，以下方式任选其一。解析顺�
 
 ## OpenCode 本地服务认证（表单、模型与回退）
 
-OpenCode V2 `2.2.1` 的插件 `ctx` 尚未暴露表单（forms）、活跃会话、模型列表与回退接口，因此插件在以下场景通过本地 HTTP 服务访问 OpenCode：
+在 OpenCode V2 `2.6.7` 上，插件在以下场景通过本地 HTTP 服务访问 OpenCode：
 
 - 恢复活跃会话与待回答表单（`GET /api/session/active`、`GET /api/session/{id}/form`）；
 - 提交 / 取消表单回答（`POST /api/session/{id}/form/{formID}/reply`、`DELETE /api/session/{id}/form/{formID}`）；
@@ -342,9 +342,10 @@ OpenCode V2 的 `question` 工具通过表单提问（`form.created`，`metadata
 | `/help`、`/start` | 显示帮助 |
 | `/status` | 显示会话、模型、上下文用量（最近一步上报的 token 数、模型窗口上限和占比）、目录、执行状态及统计、待回答表单、待处理重试数 |
 | `/compact` | 请求 OpenCode 在合适的步骤边界压缩当前会话上下文 |
+| `/agentmode`、`/am` | 在会话话题中分页选择当前工作区的主 Agent，或用 `/am plan`、`/am build` 直接切换。按钮原地更新，`/status` 可查看当前模式。 |
 | `/modellist` | 按提供商分组，点击模型切换当前会话。翻页、返回和切换结果都在原消息中更新。 |
 | `/new [目录]` | 在 General 或已绑定话题中创建独立会话和新话题。例如 `/new E:\Projects\demo`。目录必须是 OpenCode 所在机器上已存在的绝对路径。省略参数时，请在 5 分钟内在原话题输入路径，或用 `/cancel` 取消。 |
-| `/settings` | **仅 General 话题**：打开 Bot 全局设置菜单，调整工具/Shell 消息静默通知与 TPS 显示 |
+| `/settings` | **仅 General 话题**：切换中英文、工具/Shell 静默通知与 TPS 显示，原地更新菜单 |
 | `/stop` | 中断所属根会话及全部子代理的当前执行（并取消表单、拒绝权限），回复 `⏹ 已请求停止当前执行。`；失败回复 `⚠️ 停止失败：…` |
 | `/M`、`/model` | 不带参数时用投票切换最近使用的 5 个模型；`/M <模型名或 ID>` 直接匹配并切换模型（见「模型切换 `/M`」） |
 | `/edit` | 打断当前执行并回退到上一条用户消息，恢复文件并给出原提示词（见「回退 `/edit`」） |
@@ -449,5 +450,5 @@ test/             node:test 单元测试与集成测试（使用内存存储与 
 - `/M` 的「最近使用的模型」只记录插件运行期间收到的 `session.created`、`session.model.selected` 事件与成功的 `/M` 切换，不回溯 OpenCode 的历史会话。
 - `/edit` 依赖 OpenCode 的 stage revert 接口，只暂存回退而不提交（commit）；在 OpenCode 中提交或发送下一条消息后才真正移除该轮消息。上下文被压缩且没有插件跟踪记录时无法回退。
 - 会话删除后对应 Telegram 话题不会被删除（仅停止更新）。
-- 依赖 OpenCode V2 `2.2.1` 的事件名与本地 HTTP 接口（`/api/session/active`、`/api/session/{id}/form*`、`/api/model`、`/api/session/{id}/context`、`/api/session/{id}/model`、`/api/session/{id}/revert/stage`）；升级 OpenCode 后如接口变化需同步调整 `src/opencode.ts` 与 `src/gateway.ts`。
+- 依赖 OpenCode V2 `2.6.7` 的事件名与本地 HTTP 接口（`/api/session/active`、`/api/session/{id}/form*`、`/api/model`、`/api/session/{id}/context`、`/api/session/{id}/model`、`/api/session/{id}/revert/stage`）；升级 OpenCode 后如接口变化需同步调整 `src/opencode.ts` 与 `src/gateway.ts`。
 - 一个 OpenCode 进程内的所有工作区位置共用同一个 Telegram 群组与话题空间（以 `ctx.storage` 中的会话映射为准）。

@@ -158,7 +158,7 @@ export class RetryController {
       await this.services.opencode.prompt({
         sessionID: target.sessionID,
         id: `msg_tg_retry_${pollId}`,
-        text: this.services.config.retryPrompt,
+        text: this.services.config.useDefaultRetryPrompt ? t("retry.prompt") : this.services.config.retryPrompt,
         delivery: "steer",
         metadata: {
           source: "telegram-retry",

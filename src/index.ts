@@ -256,7 +256,7 @@ async function releaseRuntime(runtime: Runtime, locationKey: string): Promise<vo
 }
 
 export default Plugin.define({
-  id: "telegram-bot",
+  id: "O2TG",
 
   async setup(ctx) {
     if (!isPluginEnabled(ctx.options)) return;

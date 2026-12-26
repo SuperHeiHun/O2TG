@@ -306,8 +306,8 @@ export class TelegramClient implements TelegramPort {
     await this.call("editMessageText", { chat_id: chatId, message_id: messageId, text, reply_markup: markup });
   }
 
-  async answerCallbackQuery(callbackQueryId: string): Promise<void> {
-    await this.call<unknown>("answerCallbackQuery", { callback_query_id: callbackQueryId });
+  async answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void> {
+    await this.call<unknown>("answerCallbackQuery", { callback_query_id: callbackQueryId, ...(text ? { text } : {}) });
   }
 
   async setMyCommands(commands: ReadonlyArray<{ command: string; description: string }>): Promise<void> {

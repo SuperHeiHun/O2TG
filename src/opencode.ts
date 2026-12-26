@@ -370,6 +370,19 @@ export class OpenCodeFormsClient {
     return parseSessionMessages(unwrapData(body));
   }
 
+  async listAgents(directory?: string): Promise<{ id: string; name: string }[]> {
+    const data = unwrapData(await this.request<unknown>("GET", "/api/agent", { query: { "location[directory]": directory } }));
+    if (!Array.isArray(data)) throw new Error("Invalid agent list");
+    return data.flatMap(item => {
+      if (!isRecord(item) || item.hidden || (item.mode !== "primary" && item.mode !== "all") || typeof item.id !== "string" || !item.id) return [];
+      return [{ id: item.id, name: typeof item.name === "string" && item.name ? item.name : item.id }];
+    });
+  }
+
+  async switchAgent(sessionID: string, agent: string): Promise<void> {
+    await this.request<unknown>("POST", `/api/session/${encodeURIComponent(sessionID)}/agent`, { body: { agent } });
+  }
+
   async switchModel(sessionID: string, model: ModelRef): Promise<void> {
     await this.request<unknown>("POST", `/api/session/${encodeURIComponent(sessionID)}/model`, {
       body: { model: toModelRef(model) },
@@ -438,6 +451,7 @@ export interface PluginCtxLike {
     prompt(input: CtxPromptCall): Promise<unknown>;
     interrupt(input: { sessionID: string; resume?: boolean }): Promise<unknown>;
     compact?(input: { sessionID: string; delivery?: "steer" | "queue" }): Promise<unknown>;
+    switchAgent?(input: { sessionID: string; agent: string }): Promise<unknown>;
     switchModel?(input: { sessionID: string; model: ModelRef }): Promise<unknown>;
     context?(input: { sessionID: string }): Promise<unknown>;
   };
@@ -584,6 +598,15 @@ export class CtxOpenCodePort implements OpenCodePort {
     };
     this.logger?.debug("opencode.prompt", { sessionID: input.sessionID, delivery: call.delivery, id: input.id });
     await this.ctx.session.prompt(call);
+  }
+
+  listAgents(directory?: string) {
+    return this.formsClient.listAgents(directory);
+  }
+
+  async switchAgent(sessionID: string, agent: string): Promise<void> {
+    if (this.ctx.session.switchAgent) await this.ctx.session.switchAgent({ sessionID, agent });
+    else await this.formsClient.switchAgent(sessionID, agent);
   }
 
   async switchModel(sessionID: string, model: ModelRef): Promise<void> {

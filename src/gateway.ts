@@ -1,4 +1,4 @@
-import { defaultLanguage, withLanguage, type Language } from "./i18n.ts";
+import { withLanguage } from "./i18n.ts";
 import { SessionCleanup } from "./session-cleanup.ts";
 import { PermissionController } from "./permission-controller.ts";
 import { FormController } from "./forms.ts";
@@ -37,7 +37,6 @@ export interface GatewayOptions {
  * through one queue so state mutations never interleave.
  */
 export class Gateway {
-  private readonly language: Language;
   private readonly logger: Logger;
   private readonly store: BotStore;
   private readonly forms: FormController;
@@ -53,11 +52,10 @@ export class Gateway {
   constructor(options: GatewayOptions) {
     const { config, telegram, opencode, logger, storage, now = Date.now } = options;
     this.logger = logger;
-    this.language = config.language ?? defaultLanguage;
     const globalSettings: GlobalBotSettings = { silentToolNotifications: false, silentShellNotifications: true, showTps: true };
     const sender = new MessageSender({ telegram, logger, globalSettings });
     const safeSend = sender.safeSend.bind(sender);
-    this.settings = new SettingsController({ storage, globalSettings, logger, safeSend });
+    this.settings = new SettingsController({ storage, globalSettings, logger, safeSend, telegram, language: config.language });
     this.botUsername = options.botUsername ? options.botUsername.replace(/^@/, "").toLowerCase() : undefined;
     this.store = new BotStore(options.storage);
     this.forms = new FormController({
@@ -119,7 +117,7 @@ export class Gateway {
   async init(): Promise<void> {
     await this.store.load();
     await this.settings.load();
-    await withLanguage(this.language, () => this.updates.registerCommands());
+    await withLanguage(this.settings.language, () => this.updates.registerCommands());
     this.logger.info("gateway.ready", { sessions: this.store.listSessions().length });
   }
 
@@ -148,7 +146,7 @@ export class Gateway {
     const run = this.queue.then(async () => {
       if (this.closed) return;
       try {
-        await withLanguage(this.language, task);
+        await withLanguage(this.settings.language, task);
       } catch (error) {
         this.logger.error("gateway.task.failed", { error: describeError(error) });
       }
@@ -185,6 +183,6 @@ export class Gateway {
   }
 
   buildStatusText(record: SessionRecord, chatId: number, threadId: number): string {
-    return withLanguage(this.language, () => this.updates.buildStatusText(record, chatId, threadId));
+    return withLanguage(this.settings.language, () => this.updates.buildStatusText(record, chatId, threadId));
   }
 }
