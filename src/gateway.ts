@@ -52,7 +52,7 @@ export class Gateway {
   constructor(options: GatewayOptions) {
     const { config, telegram, opencode, logger, storage, now = Date.now } = options;
     this.logger = logger;
-    const globalSettings: GlobalBotSettings = { silentToolNotifications: false, silentShellNotifications: true, showTps: true };
+    const globalSettings: GlobalBotSettings = { tools: {}, silentToolNotifications: false, silentShellNotifications: true, showTps: true };
     const sender = new MessageSender({ telegram, logger, globalSettings });
     const safeSend = sender.safeSend.bind(sender);
     this.settings = new SettingsController({ storage, globalSettings, logger, safeSend, telegram, language: config.language });
@@ -91,6 +91,7 @@ export class Gateway {
     this.execution = new ExecutionController({
       ...services,
       settings: () => globalSettings,
+      observeTool: name => this.settings.observeTool(name),
       enqueue: this.enqueue.bind(this),
       safeSendRich: sender.safeSendRich.bind(sender),
       safeSendShell: sender.safeSendShell.bind(sender),

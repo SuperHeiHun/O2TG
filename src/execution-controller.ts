@@ -6,27 +6,31 @@ import {
   formatChildText,
   formatCompletion,
   formatFileActivity,
+  foldedText,
+  recordEdit,
+  recordRead,
   formatFailure,
   formatInterrupted,
   formatUserMessage,
   hasActivity,
   truncateText,
-  type ExecutionStats,
 } from "./format.ts";
 import { describeError } from "./telegram.ts";
 import type { OpenCodeEvent, SessionRecord, ShellInfo } from "./types.ts";
-import { asRecord, asString, asNumber } from "./event-payload.ts";
+import { asRecord, asString, asNumber, isReadToolName } from "./event-payload.ts";
 import type { GatewayServices, GlobalBotSettings } from "./gateway-services.ts";
 import type { RetryController } from "./retry-controller.ts";
 import type { ModelController } from "./model-controller.ts";
 import { labelFor, type ExecutionState } from "./execution-state.ts";
 import { ToolController } from "./tool-controller.ts";
+import { toolRule } from "./tool-settings.ts";
 
 interface Services extends GatewayServices {
   settings(): GlobalBotSettings;
   enqueue(task: () => Promise<void>): Promise<void>;
   safeSendRich(chatId: number, threadId: number, markdown: string): Promise<void>;
-  safeSendShell(chatId: number, threadId: number, text: string, shell: ShellInfo): Promise<void>;
+  observeTool(name: string): void;
+  safeSendShell(chatId: number, threadId: number, text: string, shell: ShellInfo, name?: string): Promise<void>;
   recordForEvent(id: string, event: OpenCodeEvent): Promise<SessionRecord | undefined>;
   closeRetryPollsForExecution(id: string): Promise<void>;
   sendRetryPoll: RetryController["sendRetryPoll"];
@@ -149,6 +153,7 @@ export class ExecutionController {
         awaitingToken: false,
         stats: createExecutionStats(start),
         batch: [],
+        files: [],
         tools: new Map(),
       };
       this.executions.set(sessionID, exec);
@@ -242,12 +247,22 @@ export class ExecutionController {
     exec.stats.outputTokens += Math.max(0, output);
   }
 
-  private async sendFileActivity(record: SessionRecord, stats: ExecutionStats): Promise<void> {
+  private async sendFileActivity(record: SessionRecord, exec?: ExecutionState): Promise<void> {
+    if (!exec?.files.length) return;
+    const stats = createExecutionStats();
+    let silent = true;
+    for (const { name, paths } of exec.files) {
+      const rule = toolRule(this.services.settings(), name);
+      if (!rule.send || !paths.length) continue;
+      silent &&= rule.silent;
+      if (isReadToolName(name)) recordRead(stats, paths);
+      else recordEdit(stats, paths);
+    }
     const activity = formatFileActivity(stats, labelFor(record));
     if (!activity) return;
     const owner = this.services.store.getTopicOwner(record.sessionID) ?? record;
     await this.services.safeSend(owner.chatId, owner.threadId, activity.text, {
-      silent: this.services.settings().silentToolNotifications,
+      silent,
       entities: activity.entities,
     });
   }
@@ -266,7 +281,7 @@ export class ExecutionController {
     const durationMs = stats.startedAt !== undefined ? Math.max(0, endedAt - stats.startedAt) : undefined;
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
     const summary = formatCompletion(stats, durationMs, labelFor(record), this.services.settings().showTps);
-    await this.sendFileActivity(record, stats);
+    await this.sendFileActivity(record, exec);
     await this.services.safeSend(owner.chatId, owner.threadId, this.services.withModel(summary, exec?.model ?? record.model));
   }
 
@@ -279,8 +294,17 @@ export class ExecutionController {
   }
 
   async handleCompactionStarted(event: OpenCodeEvent): Promise<void> {
-    const sessionID = asString(asRecord(event.data).sessionID);
-    if (sessionID) this.compactionStartedAt.set(sessionID, asNumber(event.created) ?? this.services.now());
+    const data = asRecord(event.data);
+    const sessionID = asString(data.sessionID);
+    if (!sessionID) return;
+    const started = asNumber(event.created) ?? this.services.now();
+    if (this.compactionStartedAt.get(sessionID) === started) return;
+    this.compactionStartedAt.set(sessionID, started);
+    if (data.reason !== "auto") return;
+    const record = await this.services.recordForEvent(sessionID, event);
+    if (!record) return;
+    const owner = this.services.store.getTopicOwner(sessionID) ?? record;
+    await this.services.safeSend(owner.chatId, owner.threadId, t("compact.auto"));
   }
 
   async handleCompactionEnded(event: OpenCodeEvent): Promise<void> {
@@ -301,11 +325,11 @@ export class ExecutionController {
     if (reasoning !== undefined) lines.push(t("stats.reasoning", reasoning));
     const text = asString(data.text)?.trim();
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
-    if (text && this.services.config.richMessages) {
-      const markdown = t("compact.markdown", lines.join("\n"), text);
-      return this.services.safeSendRich(owner.chatId, owner.threadId, markdown);
+    if (text) {
+      const summary = foldedText(`${lines.join("\n")}\n${t("compact.summary", "")}`, text);
+      await this.services.safeSend(owner.chatId, owner.threadId, summary.text, { entities: summary.entities });
+      return;
     }
-    if (text) lines.push(t("compact.summary", truncateText(text, 1800)));
     await this.services.safeSend(owner.chatId, owner.threadId, lines.join("\n"));
   }
 
@@ -340,7 +364,7 @@ export class ExecutionController {
     };
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
     const summary = formatFailure(stats, error, labelFor(record));
-    await this.sendFileActivity(record, stats);
+    await this.sendFileActivity(record, exec);
     await this.services.safeSend(owner.chatId, owner.threadId, this.services.withModel(summary, exec?.model ?? record.model));
     await this.services.sendRetryPoll(owner, sessionID, error);
   }
@@ -357,7 +381,7 @@ export class ExecutionController {
     const stats = exec.stats;
     this.clearExecution(sessionID);
     if (!hasActivity(stats)) return;
-    await this.sendFileActivity(record, stats);
+    await this.sendFileActivity(record, exec);
     const owner = this.services.store.getTopicOwner(sessionID) ?? record;
     await this.services.safeSend(
       owner.chatId,

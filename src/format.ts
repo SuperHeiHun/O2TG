@@ -357,6 +357,12 @@ function editedDirectories(stats: ExecutionStats): string[] {
   return [...new Set([...stats.editedFiles.keys()].map(dirnameOf))].sort();
 }
 
+export function foldedText(header: string, body: string) {
+  const prefix = header.replace(/\r\n/g, "\n");
+  const content = body.replace(/\r\n/g, "\n");
+  return { text: prefix + content, entities: [{ type: "expandable_blockquote" as const, offset: prefix.length, length: content.length }] };
+}
+
 export function formatFileActivity(stats: ExecutionStats, label?: string) {
   const entities: { type: "expandable_blockquote"; offset: number; length: number }[] = [];
   let text = childTitle(t("files.activity"), label);

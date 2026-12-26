@@ -4,6 +4,7 @@ import type { Logger } from "./logger.ts";
 import { describeError } from "./telegram.ts";
 import type { SendTextOptions, ShellInfo, TelegramPort, TgMessageEntity } from "./types.ts";
 import type { GlobalBotSettings } from "./gateway-services.ts";
+import { toolRule } from "./tool-settings.ts";
 
 interface Services {
   telegram: TelegramPort;
@@ -28,7 +29,9 @@ export class MessageSender {
     }
   }
 
-  async safeSendShell(chatId: number, threadId: number, text: string, shell: ShellInfo): Promise<void> {
+  async safeSendShell(chatId: number, threadId: number, text: string, shell: ShellInfo, name = "shell"): Promise<void> {
+    const rule = toolRule(this.services.globalSettings, name);
+    if (!rule.send) return;
     text = text.replace(/\r\n/g, "\n");
     const entities: TgMessageEntity[] = [];
     const command = truncateText(shell.command?.trim() ?? "", 1200).replace(/\r\n/g, "\n");
@@ -48,7 +51,7 @@ export class MessageSender {
     }
     try {
       await this.services.telegram.sendText(chatId, threadId, text, {
-        silent: this.services.globalSettings.silentShellNotifications,
+        silent: rule.silent,
         ...(entities.length > 0 ? { entities } : {}),
       });
     } catch (error) {

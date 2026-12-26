@@ -17,6 +17,7 @@ export interface ExecutionState {
   model?: ModelRef;
   stats: ExecutionStats;
   batch: ToolBatchEntry[];
+  files: { name: string; paths: string[] }[];
   tools: Map<string, ToolCallState>;
   flushTimer?: ReturnType<typeof setTimeout>;
 }

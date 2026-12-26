@@ -328,7 +328,7 @@ export class UpdateRouter {
         isChatAllowed(this.services.config, chatId) &&
         isUserAllowed(this.services.config, userId) &&
         message && !query.from?.is_bot &&
-        (key === "silentToolNotifications" || key === "silentShellNotifications" || key === "showTps" || key === "zh-CN" || key === "en-US")
+        key
       ) {
         const previous = this.services.settings.language;
         notice = await this.services.settings.change(chatId, message.message_id, key);

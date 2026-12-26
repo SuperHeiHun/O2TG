@@ -80,6 +80,21 @@ test("sendText chunks long messages and sends topic thread ids", async () => {
   assert.deepEqual(calls[0]!.body.link_preview_options, { is_disabled: true });
 });
 
+test("long folded summaries keep their heading visible and fold every continuation", async () => {
+  const { client, calls } = makeClient([{ body: { ok: true, result: { message_id: 1 } } }]);
+  const header = "🗜️ Summary:\n";
+  const summary = "🗂️内容".repeat(1900);
+  await client.sendText(-100, 77, header + summary, {
+    entities: [{ type: "expandable_blockquote", offset: header.length, length: summary.length }],
+  });
+  assert.ok(calls.length > 1);
+  assert.equal(calls.map(c => c.body.text).join(""), header + summary);
+  calls.forEach(({ body }, i) => {
+    const offset = i ? 0 : header.length;
+    assert.deepEqual(body.entities, [{ type: "expandable_blockquote", offset, length: (body.text as string).length - offset }]);
+  });
+});
+
 test("sendText omits message_thread_id for the General forum topic", async () => {
   const { client, calls } = makeClient([{ body: { ok: true, result: { message_id: 2 } } }]);
   await client.sendText(-100, 1, "settings");

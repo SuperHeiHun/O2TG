@@ -13,6 +13,8 @@ export interface GatewayServices {
 }
 
 export interface GlobalBotSettings {
+  tools: Record<string, import("./tool-settings.ts").ToolRule>;
+  sendAll?: boolean;
   silentToolNotifications: boolean;
   silentShellNotifications: boolean;
   showTps: boolean;

@@ -72,7 +72,7 @@ test("Chinese and English gateways isolate menus, status, polls and shell entiti
   assert.match(en.telegram.lastText()!.text, /Context: Not reported yet/);
   await en.gateway.handleUpdate(messageUpdate(2, "/settings", { threadId: 1 }));
   assert.deepEqual(en.telegram.lastText()!.replyMarkup?.inline_keyboard[0]?.[0], {
-    text: "Silent tools: Off", callback_data: "settings:silentToolNotifications",
+    text: "📨 Tool messages", callback_data: "settings:send:0",
   });
   await en.gateway.handleEvent(ev("permission.asked", { sessionID, id: "p1", action: "read", resources: ["中文.txt"] }));
   assert.deepEqual(en.telegram.polls[0]?.options, ["Allow once", "Reject"]);
@@ -685,19 +685,24 @@ test("session.idle is a fallback summary signal when the succeeded event was mis
   assert.equal(texts.at(-1), "✅ 完成 · 1.0s");
 });
 
-test("compaction sends the full Markdown summary once in the original topic", async () => {
+test("automatic compaction announces once and folds the full summary in the original topic", async () => {
   const ctx = await setup();
   const root = await createRoot(ctx, "ses_rich_compaction");
   const text = `## 目标\n\n${"内容".repeat(900)}\n\n\`\`\`ts\nconst n = 42;\n\`\`\``;
   const before = ctx.telegram.texts.length;
+  const start = ev("session.compaction.started", { sessionID: "ses_rich_compaction", reason: "auto" }, { created: 1000 });
+  await ctx.gateway.handleEvent(start);
+  await ctx.gateway.handleEvent(start);
+  assert.match(ctx.telegram.lastText()!.text, /正在自动压缩/);
   await ctx.gateway.handleEvent(ev("session.compaction.ended", {
-    sessionID: "ses_rich_compaction", text, tokens: { output: 42 },
-  }));
-  assert.deepEqual(ctx.telegram.richTexts, [{
-    chatId: CHAT_ID, threadId: root.threadId,
-    markdown: `🗜️ 会话压缩完成\n压缩输出: 42 tokens\n\n**摘要:**\n\n${text}`,
-  }]);
-  assert.equal(ctx.telegram.texts.length, before + 1);
+    sessionID: "ses_rich_compaction", reason: "auto", text, tokens: { output: 42 },
+  }, { created: 2500 }));
+  const sent = ctx.telegram.lastText()!;
+  const header = "🗜️ 会话压缩完成 · 1.5s\n压缩输出: 42 tokens\n摘要:\n";
+  assert.equal(sent.threadId, root.threadId);
+  assert.equal(sent.text, header + text);
+  assert.deepEqual(sent.entities, [{ type: "expandable_blockquote", offset: header.length, length: text.length }]);
+  assert.equal(ctx.telegram.texts.length, before + 2);
 });
 
 test("manual compaction completion keeps plain text when rich messages are disabled", async () => {
@@ -710,6 +715,7 @@ test("manual compaction completion keeps plain text when rich messages are disab
   assert.equal(ctx.telegram.richTexts.length, 0);
   assert.equal(ctx.telegram.lastText()!.threadId, root.threadId);
   assert.equal(ctx.telegram.lastText()!.text, "🗜️ 会话压缩完成 · 1.5s\n压缩输出: 42 tokens\n摘要:\n保留用户目标和已完成实现。");
+  assert.equal(ctx.telegram.lastText()!.entities?.[0]?.type, "expandable_blockquote");
 });
 
 test("execution completion sends a summary for successful non-file tool calls", async () => {
@@ -1360,6 +1366,8 @@ test("network tools send start, completion and failure notices", async () => {
   const notices = ctx.telegram.texts.filter((item) => item.threadId === root.threadId).map((item) => item.text);
   assert.ok(notices.includes("🌐 网络工具开始 · websearch\nOpenCode API"));
   assert.ok(notices.includes("🌐 网络工具完成 · websearch\n结果:\nFound docs"));
+  const result = ctx.telegram.texts.find(x => x.text.endsWith("Found docs"))!;
+  assert.deepEqual(result.entities, [{ type: "expandable_blockquote", offset: result.text.indexOf("Found docs"), length: 10 }]);
   assert.ok(notices.includes("🌐 网络工具开始 · webfetch\nhttps://example.com"));
   assert.ok(notices.includes("⚠️ 网络工具失败 · webfetch\nnetwork down"));
 });
@@ -1376,7 +1384,7 @@ test("general topic settings toggle global tool silence and TPS display", async 
     },
   };
   await ctx.gateway.handleUpdate(generalCommand);
-  assert.match(ctx.telegram.lastText()!.text, /工具调用消息静默通知：关/);
+  assert.match(ctx.telegram.lastText()!.text, /静默通知 · 4\//);
   assert.equal(ctx.telegram.lastText()!.replyMarkup?.inline_keyboard.length, 4);
   const sent = ctx.telegram.texts.length;
 
@@ -1392,8 +1400,86 @@ test("general topic settings toggle global tool silence and TPS display", async 
   assert.deepEqual(ctx.telegram.answeredCallbacks, ["cb_silent"]);
   assert.equal(ctx.telegram.texts.length, sent);
   assert.equal(ctx.telegram.edits[0]?.messageId, 901);
-  assert.match(ctx.telegram.edits[0]!.text, /工具调用消息静默通知：开/);
+  assert.match(ctx.telegram.edits[0]!.text, /静默通知 · 20\/20/);
   assert.match(ctx.telegram.edits[0]!.text, /执行总结显示 TPS：开/);
+});
+
+test("tool switches persist across restarts, bulk controls affect only their own setting", async () => {
+  const storage = new MemoryStorage({ "tg/global-settings": { silentToolNotifications: true, silentShellNotifications: false } });
+  let ctx = await setup({ storage });
+  const sessionID = "ses_rules";
+  await createRoot(ctx, sessionID);
+  let seq = 400;
+  const click = async (data: string, user = USER_ID) => {
+    await ctx.gateway.handleUpdate({ update_id: ++seq, callback_query: {
+      id: String(seq), from: { id: user }, data,
+      message: { message_id: 45, chat: { id: CHAT_ID, is_forum: true } },
+    } });
+  };
+  const button = (name: string) => ctx.telegram.edits.at(-1)!.markup.inline_keyboard.flat().find(b => b.text.endsWith(` ${name}`))!;
+  const call = async (name: string, fail = false) => {
+    const info = { sessionID, assistantMessageID: "m", id: String(++seq) };
+    await ctx.gateway.handleEvent(ev("session.tool.input.started", { ...info, name }));
+    await ctx.gateway.handleEvent(ev("session.tool.called", { ...info, input: { query: "test", command: "echo test" } }));
+    await ctx.gateway.handleEvent(ev(fail ? "session.tool.failed" : "session.tool.success", { ...info, content: "result", error: { message: "broken" } }));
+  };
+  await click("settings:silent:0");
+  assert.match(button("webfetch").text, /^✅/);
+  assert.match(button("bash").text, /^⬜/);
+  await click("settings:send:0:off", USER_ID + 1);
+  assert.equal(ctx.telegram.edits.length, 1);
+  await click("settings:send:0:off");
+  await click(button("websearch").callback_data!);
+  await click("settings:silent:0:on");
+  await click(button("webfetch").callback_data!);
+  await ctx.gateway.shutdown();
+  ctx = await setup({ storage });
+  await call("webfetch", true);
+  await call("bash");
+  await call("websearch");
+  assert.deepEqual(ctx.telegram.texts.map(x => x.silent), [true, true]);
+  await click("settings:send:0:on");
+  await call("webfetch", true);
+  assert.equal(ctx.telegram.lastText()!.silent, undefined);
+  await call("bash");
+  assert.equal(ctx.telegram.lastText()!.silent, true);
+  await click("settings:silent:0:off");
+  await call("bash");
+  assert.equal(ctx.telegram.lastText()!.silent, undefined);
+  const custom = "mcp_websearch_" + "x".repeat(70);
+  await call(custom);
+  await click("settings:send:2");
+  const pick = ctx.telegram.edits.at(-1)!.markup.inline_keyboard[1]![0]!.callback_data!;
+  assert.ok(Buffer.byteLength(pick) <= 64);
+  await click(pick);
+  const count = ctx.telegram.texts.length;
+  await call(custom);
+  await click("settings:home");
+  assert.equal(ctx.telegram.texts.length, count);
+  assert.ok(ctx.telegram.edits.every(e => e.messageId === 45));
+});
+
+test("file notices filter disabled paths, split mixed silence and keep one folded report", async () => {
+  const storage = new MemoryStorage({ "tg/global-settings": { tools: { read: { silent: true }, write: { send: false } } } });
+  const ctx = await setup({ storage, config: { toolFlushDelayMs: 60000 } });
+  const sessionID = "ses_file_rules";
+  await createRoot(ctx, sessionID);
+  const before = ctx.telegram.texts.length;
+  for (const name of ["read", "edit", "write"]) {
+    const info = { sessionID, assistantMessageID: "m", id: name };
+    await ctx.gateway.handleEvent(ev("session.tool.input.started", { ...info, name }));
+    await ctx.gateway.handleEvent(ev("session.tool.called", { ...info, input: { path: `${name}.ts` } }));
+    await ctx.gateway.handleEvent(ev("session.tool.success", info));
+  }
+  await ctx.gateway.handleEvent(ev("session.execution.succeeded", { sessionID }));
+  const sent = ctx.telegram.texts.slice(before);
+  assert.equal(sent.length, 4);
+  assert.equal(sent[0]!.silent, true);
+  assert.match(sent[0]!.text, /read\.ts/);
+  assert.equal(sent[1]!.silent, undefined);
+  assert.match(sent[1]!.text, /edit\.ts/);
+  assert.ok(sent[2]!.entities!.length >= 2);
+  assert.ok(sent.every(x => !x.text.includes("write.ts")));
 });
 
 test("settings edit one menu, refresh localized commands and persist the language across restarts", async () => {
