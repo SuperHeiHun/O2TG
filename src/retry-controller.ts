@@ -12,7 +12,7 @@ interface Services extends GatewayServices {
   sessionTreeIDs(id: string): string[];
   cancelPendingForms(ids: readonly string[], message: string): Promise<void>;
   rejectPendingPermissions(ids: readonly string[]): Promise<void>;
-  beginPrompt(id: string, submittedAt: number): Promise<void>;
+  beginPrompt(id: string, submittedAt: number, promptID: string): Promise<void>;
 }
 
 export class RetryController {
@@ -169,7 +169,7 @@ export class RetryController {
           pollMessageId: record.messageId,
         },
       });
-      await this.services.beginPrompt(target.sessionID, submittedAt);
+      await this.services.beginPrompt(target.sessionID, submittedAt, `msg_tg_retry_${pollId}`);
     } catch (error) {
       this.services.logger.warn("retry.prompt_failed", { sessionID: target.sessionID, error: describeError(error) });
       await this.services.safeSend(record.chatId, record.threadId, t("retry.failed", truncateText(describeError(error), 300)));

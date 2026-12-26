@@ -96,6 +96,11 @@ export class FakeTelegram implements TelegramPort {
   readonly topicEdits: Array<{ chatId: number; threadId: number; name: string }> = [];
   readonly polls: SentPoll[] = [];
   readonly stoppedPolls: Array<{ chatId: number; messageId: number }> = [];
+  readonly deleted: Array<{ chatId: number; ids: number[] }> = [];
+
+  async deleteMessages(chatId: number, ids: readonly number[]) {
+    this.deleted.push({ chatId, ids: [...ids] });
+  }
   private nextThreadId = 100;
   private nextMessageId = 5000;
   private nextPollSeq = 0;

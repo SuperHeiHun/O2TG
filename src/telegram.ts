@@ -446,6 +446,13 @@ export class TelegramClient implements TelegramPort {
     });
   }
 
+  async deleteMessages(chatId: number, messageIds: readonly number[]): Promise<void> {
+    if (!messageIds.length || messageIds.length > 100 || messageIds.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+      throw new RangeError("Expected 1–100 Telegram message IDs");
+    }
+    await this.call("deleteMessages", { chat_id: chatId, message_ids: messageIds });
+  }
+
   async stopPoll(chatId: number, messageId: number): Promise<void> {
     await this.call<TgPoll>("stopPoll", { chat_id: chatId, message_id: messageId });
   }

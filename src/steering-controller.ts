@@ -12,6 +12,7 @@ import type { ExecutionController } from "./execution-controller.ts";
 const EDIT_BUSY_RETRY_DELAYS_MS = [250, 500, 1000, 1500] as const;
 
 interface Services extends GatewayServices {
+  turns: import("./turn-output.ts").TurnOutput;
   cleanup: SessionCleanup;
   execution: ExecutionController;
   retries: RetryController;
@@ -49,15 +50,16 @@ export class SteeringController {
     }
     try {
       const submittedAt = this.services.now();
+      const promptID = `msg_tg_${Math.abs(chatId)}_${messageId}`;
       await this.services.opencode.prompt({
         sessionID: rootID,
-        id: `msg_tg_${Math.abs(chatId)}_${messageId}`,
+        id: promptID,
         text,
         ...(image ? { files: [image] } : {}),
         delivery: "steer",
         metadata: { source: "telegram", chatId, threadId, userId: userId ?? null, messageId },
       });
-      await this.services.execution.beginPrompt(rootID, submittedAt);
+      await this.services.execution.beginPrompt(rootID, submittedAt, promptID);
     } catch (error) {
       if (image) {
         this.services.logger.warn("gateway.steer.image_failed", { sessionID: rootID });
@@ -119,7 +121,10 @@ export class SteeringController {
       await this.services.safeSend(chatId, threadId, t("edit.failed", truncateText(describeError(failure), 300)));
       return;
     }
-    await this.services.safeSend(chatId, threadId, formatEditResult(promptText, revert));
+    for (const id of tree) this.services.execution.clearExecution(id);
+    const failed = revert.messageID === messageID ? await this.services.turns.remove(rootID, chatId, threadId, messageID) : 0;
+    const result = formatEditResult(promptText, revert);
+    await this.services.safeSend(chatId, threadId, failed ? `${result}\n${t("edit.cleanupFailed", failed)}` : result);
     this.services.logger.info("gateway.edit.reverted", { sessionID: rootID, messageID, files: revert.files?.length ?? 0 });
   }
 }

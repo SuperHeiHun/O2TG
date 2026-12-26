@@ -26,6 +26,8 @@ import { ToolController } from "./tool-controller.ts";
 import { toolRule } from "./tool-settings.ts";
 
 interface Services extends GatewayServices {
+  turns: import("./turn-output.ts").TurnOutput;
+  sendUserMirror: GatewayServices["safeSend"];
   settings(): GlobalBotSettings;
   enqueue(task: () => Promise<void>): Promise<void>;
   safeSendRich(chatId: number, threadId: number, markdown: string): Promise<void>;
@@ -91,9 +93,10 @@ export class ExecutionController {
     }
   }
 
-  async beginPrompt(sessionID: string, submittedAt: number): Promise<void> {
+  async beginPrompt(sessionID: string, submittedAt: number, promptID?: string): Promise<void> {
     await this.tools.flushExecutionToolsFor(sessionID);
     this.clearExecution(sessionID);
+    await this.services.turns.begin(sessionID, promptID);
     const round = this.executionFor(sessionID, submittedAt);
     round.fromPrompt = true;
     round.awaitingToken = true;
@@ -136,9 +139,12 @@ export class ExecutionController {
 
     const metadata = asRecord(payload.metadata);
     const source = asString(metadata.source);
-    if (source === "telegram" || source === "telegram-retry") return;
-    await this.beginPrompt(sessionID, event.created ?? this.services.now());
-    await this.services.safeSend(owner.chatId, owner.threadId, formatUserMessage(text));
+    if (source === "telegram" || source === "telegram-retry") {
+      if (inboxID) await this.services.turns.begin(sessionID, inboxID);
+      return;
+    }
+    await this.beginPrompt(sessionID, event.created ?? this.services.now(), inboxID);
+    await this.services.sendUserMirror(owner.chatId, owner.threadId, formatUserMessage(text));
   }
 
   private executionFor(sessionID: string, startedAt?: number): ExecutionState {

@@ -45,6 +45,7 @@ function parseSessionRecord(value: unknown): SessionRecord | undefined {
   if (!isKind(kind)) return undefined;
   if (typeof rootSessionID !== "string" || !rootSessionID) return undefined;
   const model = parseModelRef(value.model);
+  const output = isRecord(value.turnOutput) ? value.turnOutput : undefined;
   return {
     sessionID,
     chatId,
@@ -58,6 +59,9 @@ function parseSessionRecord(value: unknown): SessionRecord | undefined {
     ...(model ? { model } : {}),
     ...(typeof value.lastUserMessageID === "string" && value.lastUserMessageID ? { lastUserMessageID: value.lastUserMessageID } : {}),
     ...(typeof value.lastUserPrompt === "string" && value.lastUserPrompt ? { lastUserPrompt: value.lastUserPrompt } : {}),
+    ...(output && typeof output.promptID === "string" && output.promptID && Array.isArray(output.ids) ? {
+      turnOutput: { promptID: output.promptID, ids: output.ids.filter(id => Number.isSafeInteger(id) && id > 0) },
+    } : {}),
     createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
     updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : 0,
   };
@@ -351,6 +355,7 @@ export class BotStore {
   }
 
   async moveTopic(owner: SessionRecord, threadId: number, updatedAt: number): Promise<void> {
+    if (owner.turnOutput) owner.turnOutput.ids = [];
     const records = [owner, ...this.findChildren(owner.sessionID).filter(r => r.chatId === owner.chatId && r.threadId === owner.threadId)];
     // Keep references held by the current event in sync before any further sends.
     for (const record of records) Object.assign(record, { threadId, updatedAt });

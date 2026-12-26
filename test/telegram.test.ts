@@ -66,6 +66,15 @@ function makeClient(steps: FetchStep[], options: { sleeps?: number[]; maxRetries
   return { client, calls, sleeps };
 }
 
+test("deleteMessages sends explicit IDs only and rejects oversized batches", async () => {
+  const { client, calls } = makeClient([{ body: { ok: true, result: true } }]);
+  await client.deleteMessages(-100, [33, 15]);
+  assert.equal(calls[0]!.url, `https://tg.example/bot${TOKEN}/deleteMessages`);
+  assert.deepEqual(calls[0]!.body, { chat_id: -100, message_ids: [33, 15] });
+  await assert.rejects(client.deleteMessages(-100, Array(101).fill(1)), RangeError);
+  assert.equal(calls.length, 1);
+});
+
 test("sendText chunks long messages and sends topic thread ids", async () => {
   const { client, calls } = makeClient([{ body: { ok: true, result: { message_id: 1 } } }]);
   const text = "a".repeat(5000);

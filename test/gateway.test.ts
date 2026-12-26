@@ -2021,6 +2021,60 @@ test("session.deleted closes active model polls and ignores later votes", async 
 // /edit and /stop
 // ---------------------------------------------------------------------------
 
+test("/edit only removes the latest turn's bot output after a restart, preserving user mirrors and command replies", async () => {
+  const storage = new MemoryStorage();
+  const ctx = await setup({ storage });
+  const sessionID = "ses_clean";
+  const { threadId } = await createRoot(ctx, sessionID);
+  const prompt = (inboxID: string) => ctx.gateway.handleEvent(ev("session.inbox.enqueued", {
+    sessionID, inboxID, item: { type: "user", payload: { text: inboxID } },
+  }));
+  await prompt("first");
+  await ctx.gateway.handleEvent(ev("session.text.ended", { sessionID, text: "keep" }));
+  await prompt("second");
+  await ctx.gateway.handleUpdate(messageUpdate(1, "/status", { threadId }));
+  const firstOutput = 5001 + ctx.telegram.texts.length;
+  await createChild(ctx, sessionID, "sub");
+  await ctx.gateway.handleEvent(ev("session.text.ended", { sessionID: "sub", text: "child output" }));
+  await ctx.gateway.handleEvent(ev("session.text.ended", { sessionID, text: "reply" }));
+  await ctx.gateway.handleEvent(ev("permission.asked", { sessionID, id: "perm", action: "read" }));
+  await ctx.gateway.handleEvent(ev("session.execution.succeeded", { sessionID }));
+  await ctx.gateway.shutdown();
+  const restored = await setup({ storage });
+  await restored.gateway.handleUpdate(messageUpdate(2, "/edit", { threadId }));
+  assert.deepEqual(restored.telegram.deleted, [{ chatId: CHAT_ID, ids: [firstOutput + 3, firstOutput + 2, firstOutput + 1, firstOutput] }]);
+  await restored.gateway.handleUpdate(messageUpdate(3, "/edit", { threadId }));
+  assert.equal(restored.telegram.deleted.length, 1);
+});
+
+test("/edit preserves output on failure or mismatched prompts and batches only returned Telegram IDs", async () => {
+  const ctx = await setup();
+  const sessionID = "ses_batch";
+  const { threadId } = await createRoot(ctx, sessionID);
+  await ctx.gateway.handleUpdate(messageUpdate(1, "hello", { threadId, messageId: 777 }));
+  const id = ctx.opencode.prompts[0]!.id!;
+  const ids = Array.from({ length: 102 }, (_, i) => 10000 + 2 * i);
+  ctx.telegram.sendRichMarkdown = async () => ids.map(message_id => ({ message_id, message_thread_id: threadId }));
+  await ctx.gateway.handleEvent(ev("session.text.ended", { sessionID, text: "long" }));
+  ctx.opencode.contexts.set(sessionID, [{ type: "user", id: "other", text: "other" }]);
+  await ctx.gateway.handleUpdate(messageUpdate(2, "/edit", { threadId }));
+  ctx.opencode.contexts.set(sessionID, [{ type: "user", id, text: "hello" }]);
+  ctx.opencode.stageRevertFailures = [new Error("failed")];
+  await ctx.gateway.handleUpdate(messageUpdate(3, "/edit", { threadId }));
+  assert.equal(ctx.telegram.deleted.length, 0);
+  const remove = ctx.telegram.deleteMessages.bind(ctx.telegram);
+  ctx.telegram.deleteMessages = async (chat, batch) => {
+    if (batch.length === 2) throw new Error("expired");
+    await remove(chat, batch);
+  };
+  await ctx.gateway.handleUpdate(messageUpdate(4, "/edit", { threadId }));
+  assert.deepEqual(ctx.telegram.deleted[0]?.ids, ids.slice(2).reverse());
+  assert.match(ctx.telegram.lastText()!.text, /有 2 条机器人消息/);
+  ctx.telegram.deleteMessages = remove;
+  await ctx.gateway.handleUpdate(messageUpdate(5, "/edit", { threadId }));
+  assert.deepEqual(ctx.telegram.deleted[1]?.ids, ids.slice(0, 2).reverse());
+});
+
 test("/edit interrupts the session tree, reverts to the last user message and reports restored files", async () => {
   const ctx = await setup();
   const root = await createRoot(ctx, "ses_edit", { title: "回退测试" });

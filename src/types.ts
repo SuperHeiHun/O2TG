@@ -308,6 +308,7 @@ export interface TelegramPort {
   editForumTopic(chatId: number, threadId: number, name: string): Promise<void>;
   sendPoll(params: SendPollParams): Promise<TgMessage>;
   stopPoll(chatId: number, messageId: number): Promise<void>;
+  deleteMessages?(chatId: number, messageIds: readonly number[]): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -363,6 +364,8 @@ export interface SessionRecord {
   lastUserMessageID?: string;
   /** Text of the last known user prompt, used as an `/edit` fallback. */
   lastUserPrompt?: string;
+  /** Only IDs returned by Telegram for bot output in the latest user turn. */
+  turnOutput?: { promptID: string; ids: number[] };
   createdAt: number;
   updatedAt: number;
 }

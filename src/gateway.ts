@@ -17,6 +17,7 @@ import { SteeringController } from "./steering-controller.ts";
 import { UpdateRouter } from "./update-router.ts";
 import { EventRouter } from "./event-router.ts";
 import { withTopicRecovery } from "./topic-recovery.ts";
+import { TurnOutput } from "./turn-output.ts";
 
 export interface GatewayOptions {
   config: BotConfig;
@@ -68,27 +69,31 @@ export class Gateway {
       },
     });
     const globalSettings: GlobalBotSettings = { tools: {}, silentToolNotifications: false, silentShellNotifications: true, showTps: true };
-    const sender = new MessageSender({ telegram, logger, globalSettings });
-    const safeSend = sender.safeSend.bind(sender);
+    const turns = new TurnOutput(this.store, logger, options.telegram);
+    const output = turns.wrap(telegram);
+    const sender = new MessageSender({ telegram: output, logger, globalSettings });
+    const regular = new MessageSender({ telegram, logger, globalSettings });
+    const safeSend = regular.safeSend.bind(regular);
     this.settings = new SettingsController({ storage, globalSettings, logger, safeSend, telegram, language: config.language });
     this.botUsername = options.botUsername ? options.botUsername.replace(/^@/, "").toLowerCase() : undefined;
     this.forms = new FormController({
       config,
       port: opencode,
-      telegram,
+      telegram: output,
       store: this.store,
       logger,
       now,
       enqueue: (task) => this.enqueue(task),
     });
     const services: GatewayServices = { config, telegram, opencode, logger, now, store: this.store, safeSend };
+    const task = { ...services, telegram: output, safeSend: sender.safeSend.bind(sender) };
     const forms = this.forms;
-    const permissions = new PermissionController(services);
+    const permissions = new PermissionController(task);
     const cleanup = new SessionCleanup({ ...services, forms, permissions });
     const models = new ModelController(services);
     // Cross-controller callbacks run only after construction, inside the gateway queue.
     const retries = new RetryController({
-      ...services,
+      ...task,
       sessionTreeIDs: (id) => cleanup.sessionTreeIDs(id),
       cancelPendingForms: (...args) => cleanup.cancelPendingForms(...args),
       rejectPendingPermissions: (ids) => cleanup.rejectPendingPermissions(ids),
@@ -103,7 +108,7 @@ export class Gateway {
       closeModelPollsForSession: (...args) => models.closeModelPollsForSession(...args),
     });
     this.execution = new ExecutionController({
-      ...services,
+      ...task, turns, sendUserMirror: safeSend,
       settings: () => globalSettings,
       observeTool: name => this.settings.observeTool(name),
       enqueue: this.enqueue.bind(this),
@@ -116,7 +121,7 @@ export class Gateway {
     });
     const execution = this.execution;
     const steering = new SteeringController({
-      ...services, cleanup, retries, execution,
+      ...services, cleanup, retries, execution, turns,
       sleep: options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
     });
     this.updates = new UpdateRouter({
