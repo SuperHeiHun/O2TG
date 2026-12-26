@@ -1,6 +1,6 @@
 {
   "name": "O2TG",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "OpenCode V2 plugin that mirrors sessions into Telegram forum topics and lets whitelisted users chat with OpenCode from Telegram.",
   "type": "module",
   "main": "./dist/index.js",
