@@ -1,8 +1,15 @@
 # 更新日志
 
+## v1.0.1
+
+- 包名、安装目录和默认日志名统一为 `O2TG`。默认日志位于系统临时目录的 `O2TG.log`。
+- GitHub Actions 自动测试、构建并发布预编译 ZIP。下载 `O2TG-1.0.1.zip`，解压后按 README 配置。
+- 从 v1.0.0 升级时保留 `O2TG.toml`，插件 ID 仍为 `O2TG`，原话题绑定继续有效。更换安装目录时请同步修改插件路径，避免同时加载两份插件。
+- 使用旧 ID `telegram-bot` 的用户仍需先备份并迁移话题绑定、全局设置及轮询进度。
+
 ## v1.0.0
 
-适配 OpenCode V2 2.6.7，插件 ID 为 `O2TG`。下载 `opencode-telegram-bot-1.0.0.zip`，解压后按 README 配置 Telegram 机器人和用户白名单。升级已有安装时请保留自己的 `O2TG.toml`。
+适配 OpenCode V2 2.6.7，插件 ID 为 `O2TG`。下载该版本的预编译 ZIP，解压后按 README 配置 Telegram 机器人和用户白名单。升级已有安装时请保留自己的 `O2TG.toml`。
 
 - 在会话话题使用 `/agentmode` 或 `/am` 选择主 Agent，支持 `/am plan` 直接切换。
 - 使用 `/settings` 即时切换简体中文与英文，所有设置按钮均编辑原菜单消息。`O2TG.toml` 的 `language` 提供默认语言。

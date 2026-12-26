@@ -12,8 +12,8 @@ import { CtxOpenCodePort, OpenCodeFormsClient, type PluginCtxLike } from "./open
 import { defaultSleep, describeError, isAbortError, TelegramClient, TelegramPoller } from "./telegram.ts";
 import type { BotConfig, OpenCodeEvent, StorageLike } from "./types.ts";
 
-const SINGLETON_KEY = Symbol.for("opencode-telegram-bot.singleton");
-const DEFAULT_LOG_FILE = path.join(os.tmpdir(), "opencode-telegram-bot.log");
+const SINGLETON_KEY = Symbol.for("O2TG.singleton");
+const DEFAULT_LOG_FILE = path.join(os.tmpdir(), "O2TG.log");
 const SOURCE_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".json"]);
 
 /**

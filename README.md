@@ -51,7 +51,7 @@
 
 ### 2. 安装插件
 
-从本项目的 [发布记录](CHANGELOG.md) 确认版本，下载 Release 附件 `opencode-telegram-bot-1.0.0.zip`，解压到固定位置即可跳到第 3 步。npm 公共仓库的同名版本不是此安装包。升级前请备份 `O2TG.toml`。
+从 [GitHub Releases](https://github.com/SuperHeiHun/O2TG/releases/latest) 下载 `O2TG-<版本号>.zip`，解压到固定位置即可跳到第 3 步。升级前请备份 `O2TG.toml`。已有安装可以沿用原目录；如果更换目录，请同步更新插件路径，避免同时加载两个副本。
 
 若使用源码，请在项目根目录执行：
 
@@ -73,7 +73,7 @@ npm run build
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["C:/Tools/opencode-telegram-bot"]
+  "plugins": ["C:/Tools/O2TG"]
 }
 ```
 
@@ -83,7 +83,7 @@ npm run build
 {
   "plugins": [
     {
-      "package": "C:/Tools/opencode-telegram-bot",
+      "package": "C:/Tools/O2TG",
       "options": {
         "chatId": -1001234567890,
         "allowedUserIds": [123456789],
@@ -96,7 +96,7 @@ npm run build
 
 说明：
 
-- `package` 可以是绝对路径、相对配置文件所在目录的相对路径（如 `"./plugins/opencode-telegram-bot"`）或 `file://` URL，指向插件**目录**（不是单个文件）。
+- `package` 可以是绝对路径、相对配置文件所在目录的相对路径（如 `"./plugins/O2TG"`）或 `file://` URL，指向插件**目录**（不是单个文件）。
 - 保存配置后，在 OpenCode 中执行 `/reload`。
 
 ### 4. 提供 Bot Token
@@ -142,7 +142,7 @@ Token 不一定要明文写在配置里，以下方式任选其一。解析顺�
 | `multiSelectSubmitDelayMs` | integer 0–120000 | `3500` | 多选投票最后一次点选后等待多久自动提交（毫秒）；别名 `multiSelectDelayMs` |
 | `toolFlushDelayMs` | integer 0–120000 | `1200` | 工具活动批量的合并延迟（毫秒）；别名 `toolBatchDelayMs` |
 | `logLevel` | `silent` / `error` / `warn` / `info` / `debug` | `info` | 文件日志级别 |
-| `logFile` | string | `%TEMP%\opencode-telegram-bot.log`（`os.tmpdir()` 下） | JSONL 日志文件路径 |
+| `logFile` | string | `%TEMP%\O2TG.log`（`os.tmpdir()` 下） | JSONL 日志文件路径 |
 | `opencodeUrl` | string | 服务文件中的 `url`（或环境变量 `OPENCODE_URL`） | OpenCode 本地服务地址 |
 | `opencodePassword` | string | 服务文件中的 `password`（或环境变量 `OPENCODE_PASSWORD`） | OpenCode 本地服务密码 |
 | `opencodeServiceFile` | string | `$XDG_STATE_HOME/opencode/service.json` 或 `~/.local/state/opencode/service.json` | OpenCode 服务发现文件；别名 `serviceFile` |
@@ -367,12 +367,12 @@ OpenCode V2 的 `question` 工具通过表单提问（`form.created`，`metadata
 
 ### 日志
 
-- 插件不向 stdout/stderr 输出任何内容（避免干扰 OpenCode TUI），日志写入 JSONL 文件，默认 `%TEMP%\opencode-telegram-bot.log`（即 `os.tmpdir()/opencode-telegram-bot.log`）。
+- 插件不向 stdout/stderr 输出任何内容（避免干扰 OpenCode TUI），日志写入 JSONL 文件，默认 `%TEMP%\O2TG.log`（即 `os.tmpdir()/O2TG.log`）。
 - 文件超过 2 MB 时轮转为 `<日志文件>.1`（只保留一份历史）。
 - 每条日志包含 `time`、`level`、`event` 及附加字段。查看最近日志：
 
   ```powershell
-  Get-Content "$env:TEMP\opencode-telegram-bot.log" -Tail 50
+  Get-Content "$env:TEMP\O2TG.log" -Tail 50
   ```
 
 - 排查连接问题时可把 `logLevel` 设为 `debug`。
