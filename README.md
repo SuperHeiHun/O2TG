@@ -1,4 +1,4 @@
-# opencode-telegram-bot
+# O2TG — OpenCode to Telegram
 
 把 OpenCode V2 的每个会话镜像到 Telegram 论坛超级群组（Forum Supergroup）的一个话题中，并允许白名单用户直接在话题里与 OpenCode 交互的 OpenCode V2 插件。
 
